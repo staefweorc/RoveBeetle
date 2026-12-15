@@ -64,7 +64,7 @@
 		"@modelcontextprotocol/sdk": "^1.32.2",
 		"@types/node": "^26.6.11",
 		"@types/ws": "^8.18.2",
-		"eslint": "^10.16.0",
+		"eslint": "^10.17.0",
 		"fast-check": "^4.11.0",
 		"git-cliff": "^2.14.2",
 		"graphql": "^17.1.0",
