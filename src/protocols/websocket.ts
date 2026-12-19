@@ -2,15 +2,23 @@ import { applyAuth } from "../auth.js";
 import type { CallOptions, ToolCall } from "../call.js";
 import { decodeData } from "../decode.js";
 import { RoveError } from "../errors.js";
-import { checkLimit, utf8, type ResponseLimit } from "../limit.js";
+import { checkLimit, type ResponseLimit, utf8 } from "../limit.js";
 import { fillPlaceholders } from "../placeholders.js";
 import { setHeaderFields } from "../request.js";
 import { secureUrl, WS_SCHEMES } from "../secure.js";
-import { Session, type ClientOptions } from "../session.js";
-import { globalWebSocket, openConnection, type Connection, type SocketMessage, type WebSocketFactory } from "../socket.js";
+import { type ClientOptions, Session } from "../session.js";
+import {
+	type Connection,
+	globalWebSocket,
+	openConnection,
+	type SocketMessage,
+	type WebSocketFactory,
+} from "../socket.js";
 
 /** Options for a {@link WebSocketClient}. `maxResponseBytes` bounds each message. */
-export interface WebSocketClientOptions<TVariables extends string> extends ClientOptions<TVariables>, ResponseLimit {
+export interface WebSocketClientOptions<TVariables extends string>
+	extends ClientOptions<TVariables>,
+		ResponseLimit {
 	/**
 	 * Opens connections. Defaults to the global `WebSocket`, looked up at call
 	 * time, which sends handshake headers in Node and Bun and cannot in a
@@ -51,12 +59,19 @@ export class WebSocketClient<TVariables extends string = never> {
 	 * `maxResponseBytes`), `decode_failed`, and the request errors. An abort
 	 * rejects with the signal's reason.
 	 */
-	async call<TResult>(call: ToolCall<"websocket", TResult, TVariables>, options: CallOptions = {}): Promise<TResult> {
+	async call<TResult>(
+		call: ToolCall<"websocket", TResult, TVariables>,
+		options: CallOptions = {},
+	): Promise<TResult> {
 		const { connection, url, format } = await this.#open(call, options);
 		try {
 			const message = await connection.next();
 			if (message === undefined) {
-				throw new RoveError(`${url} closed the connection without replying`, { code: "protocol_error", tool: call.tool, target: url });
+				throw new RoveError(`${url} closed the connection without replying`, {
+					code: "protocol_error",
+					tool: call.tool,
+					target: url,
+				});
 			}
 			return decode(message, format, call.tool, url) as TResult;
 		} finally {
@@ -71,7 +86,10 @@ export class WebSocketClient<TVariables extends string = never> {
 	 * implementation's `stream_end` envelope is not part of the spec and is
 	 * not interpreted.
 	 */
-	async *stream<TMessage>(call: ToolCall<"websocket", TMessage, TVariables>, options: CallOptions = {}): AsyncGenerator<TMessage, void, undefined> {
+	async *stream<TMessage>(
+		call: ToolCall<"websocket", TMessage, TVariables>,
+		options: CallOptions = {},
+	): AsyncGenerator<TMessage, void, undefined> {
 		const { connection, url, format } = await this.#open(call, options);
 		try {
 			for (;;) {
@@ -88,40 +106,65 @@ export class WebSocketClient<TVariables extends string = never> {
 
 	async #open(
 		call: ToolCall<"websocket", unknown, TVariables>,
-		options: CallOptions
+		options: CallOptions,
 	): Promise<{ connection: Connection; url: string; format: "json" | "text" | "raw" }> {
 		const template = this.#session.resolve(call, ["websocket"]);
 		const url = secureUrl(template.url, WS_SCHEMES, call.tool);
 		const headers = new Headers(template.headers);
 		setHeaderFields(headers, template.headerFields, call.args, call.tool);
 		if (template.auth !== undefined) {
-			await applyAuth(template.auth, { headers, url }, this.#session.tokens, call.tool, options.signal);
+			await applyAuth(
+				template.auth,
+				{ headers, url },
+				this.#session.tokens,
+				call.tool,
+				options.signal,
+			);
 		}
 
 		const message =
 			template.message === undefined
-				? JSON.stringify(Object.fromEntries(Object.entries(call.args).filter(([name]) => !template.headerFields.includes(name))))
+				? JSON.stringify(
+						Object.fromEntries(
+							Object.entries(call.args).filter(
+								([name]) => !template.headerFields.includes(name),
+							),
+						),
+					)
 				: fillPlaceholders(template.message, template.messageFields, call.args, call.tool);
 
 		const connection = await openConnection(
 			this.#factory,
 			url.toString(),
-			{ protocols: template.protocol === undefined ? [] : [template.protocol], headers: Object.fromEntries(headers) },
+			{
+				protocols: template.protocol === undefined ? [] : [template.protocol],
+				headers: Object.fromEntries(headers),
+			},
 			this.#limit,
 			call.tool,
-			options.signal
+			options.signal,
 		);
 		try {
 			connection.send(message);
 		} catch (cause) {
 			connection.close();
-			throw new RoveError(`could not send to ${url.toString()}`, { code: "transport_failed", tool: call.tool, target: url.toString(), cause });
+			throw new RoveError(`could not send to ${url.toString()}`, {
+				code: "transport_failed",
+				tool: call.tool,
+				target: url.toString(),
+				cause,
+			});
 		}
 		return { connection, url: url.toString(), format: template.responseFormat ?? "raw" };
 	}
 }
 
-function decode(message: SocketMessage, format: "json" | "text" | "raw", tool: string, target: string): unknown {
+function decode(
+	message: SocketMessage,
+	format: "json" | "text" | "raw",
+	tool: string,
+	target: string,
+): unknown {
 	if (format === "raw") {
 		return message;
 	}

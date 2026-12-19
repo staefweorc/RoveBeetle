@@ -22,14 +22,6 @@
 		"noImplicitOverride": true,
 		"skipLibCheck": true
 	},
-	"include": [
-		"./src/**/*.ts",
-		"*.ts"
-	],
-	"exclude": [
-		"node_modules",
-		"rovebeetle.config.ts",
-		"dist",
-		"tests"
-	]
+	"include": ["./src/**/*.ts", "*.ts"],
+	"exclude": ["node_modules", "rovebeetle.config.ts", "dist", "tests"]
 }

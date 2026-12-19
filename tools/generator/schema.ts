@@ -1,8 +1,8 @@
 import openapiTS, { astToString, type OpenAPI3 } from "openapi-typescript";
 
 import { BANNER_MARK, comment } from "./emit.js";
-import type { Json } from "./reader.js";
 import type { Plan } from "./plan.js";
+import type { Json } from "./reader.js";
 
 // Every tool's argument and result schemas as TypeScript, through
 // `openapi-typescript`: each JSON Schema becomes one entry under
@@ -85,10 +85,15 @@ function rebase(schema: Json, name: string, tool: string): Json {
 	for (const [key, value] of Object.entries(schema)) {
 		if (key === "$ref" && typeof value === "string") {
 			if (value !== "#" && !value.startsWith("#/")) {
-				throw new SchemaError(`${tool}: its schema refers to ${JSON.stringify(value)}, outside the manual; inline it`);
+				throw new SchemaError(
+					`${tool}: its schema refers to ${JSON.stringify(value)}, outside the manual; inline it`,
+				);
 			}
 			const def = /^#\/(?:\$defs|definitions)\/([^/]+)(.*)$/u.exec(value);
-			out[key] = def === null ? `#/components/schemas/${name}${value.slice(1)}` : `#/components/schemas/${name}__${def[1] ?? ""}${def[2] ?? ""}`;
+			out[key] =
+				def === null
+					? `#/components/schemas/${name}${value.slice(1)}`
+					: `#/components/schemas/${name}__${def[1] ?? ""}${def[2] ?? ""}`;
 			continue;
 		}
 		if (key === "$id" || key === "$schema") {

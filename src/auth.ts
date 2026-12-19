@@ -37,24 +37,33 @@ export async function applyAuth(
 	request: Credentials,
 	tokens: TokenSource,
 	tool: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): Promise<void> {
 	switch (auth.type) {
-	case "api_key":
-		if (auth.location === "header") {
-			request.headers.set(auth.name, auth.key);
-		} else if (auth.location === "query") {
-			request.url.searchParams.set(auth.name, auth.key);
-		} else {
-			request.headers.set("cookie", appendCookie(request.headers.get("cookie"), auth.name, auth.key, tool));
-		}
-		return;
-	case "basic":
-		request.headers.set("authorization", `Basic ${base64(`${auth.username}:${auth.password}`)}`);
-		return;
-	case "oauth2":
-		request.headers.set("authorization", `Bearer ${await tokens.token(auth, tool, signal)}`);
-		return;
+		case "api_key":
+			if (auth.location === "header") {
+				request.headers.set(auth.name, auth.key);
+			} else if (auth.location === "query") {
+				request.url.searchParams.set(auth.name, auth.key);
+			} else {
+				request.headers.set(
+					"cookie",
+					appendCookie(request.headers.get("cookie"), auth.name, auth.key, tool),
+				);
+			}
+			return;
+		case "basic":
+			request.headers.set(
+				"authorization",
+				`Basic ${base64(`${auth.username}:${auth.password}`)}`,
+			);
+			return;
+		case "oauth2":
+			request.headers.set(
+				"authorization",
+				`Bearer ${await tokens.token(auth, tool, signal)}`,
+			);
+			return;
 	}
 }
 
@@ -66,10 +75,13 @@ const COOKIE_OCTETS = /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/u;
 
 function appendCookie(existing: string | null, name: string, value: string, tool: string): string {
 	if (!COOKIE_OCTETS.test(value)) {
-		throw new RoveError(`the api_key for cookie ${name} contains characters a cookie cannot carry`, {
-			code: "unsupported_value",
-			tool,
-		});
+		throw new RoveError(
+			`the api_key for cookie ${name} contains characters a cookie cannot carry`,
+			{
+				code: "unsupported_value",
+				tool,
+			},
+		);
 	}
 	const pair = `${name}=${value}`;
 	return existing === null || existing.length === 0 ? pair : `${existing}; ${pair}`;
@@ -163,7 +175,12 @@ export class TokenSource {
 		// Everything that changes which token comes back, so two blocks that
 		// share a client id but differ in secret, issuer or scope never get
 		// each other's token. It embeds the secret: a map key, never logged.
-		const key = JSON.stringify([auth.tokenUrl, auth.clientId, auth.clientSecret, auth.scope ?? ""]);
+		const key = JSON.stringify([
+			auth.tokenUrl,
+			auth.clientId,
+			auth.clientSecret,
+			auth.scope ?? "",
+		]);
 
 		const cached = this.#cache.get(key);
 		if (cached !== undefined) {
@@ -187,7 +204,7 @@ export class TokenSource {
 				(error: unknown) => {
 					this.#pending.delete(key);
 					throw error;
-				}
+				},
 			);
 			pending = { promise, controller, waiters: 0 };
 			this.#pending.set(key, pending);
@@ -291,8 +308,13 @@ export class TokenSource {
 				cause,
 			});
 
-		if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
-			throw failed(`was redirected (HTTP ${response.status}); token requests do not follow redirects`);
+		if (
+			response.type === "opaqueredirect" ||
+			(response.status >= 300 && response.status < 400)
+		) {
+			throw failed(
+				`was redirected (HTTP ${response.status}); token requests do not follow redirects`,
+			);
 		}
 		if (!response.ok) {
 			throw failed(`failed with HTTP ${response.status}`, unread);
@@ -311,7 +333,11 @@ export class TokenSource {
 			throw failed("answered with JSON that is not an object");
 		}
 
-		const { access_token: token, token_type: tokenType, expires_in: expiresIn } = parsed as Record<string, unknown>;
+		const {
+			access_token: token,
+			token_type: tokenType,
+			expires_in: expiresIn,
+		} = parsed as Record<string, unknown>;
 
 		if (typeof token !== "string" || token.length === 0) {
 			throw failed("answered without an access_token");
@@ -319,7 +345,9 @@ export class TokenSource {
 		// RFC 6749 section 7.1: a client must not use a token whose type it
 		// does not understand. Only bearer tokens are sent as `Bearer`.
 		if (typeof tokenType !== "string" || tokenType.toLowerCase() !== "bearer") {
-			throw failed(`answered with token_type ${JSON.stringify(tokenType)}; only bearer tokens are supported`);
+			throw failed(
+				`answered with token_type ${JSON.stringify(tokenType)}; only bearer tokens are supported`,
+			);
 		}
 
 		const seconds = lifetime(expiresIn);
@@ -334,7 +362,11 @@ export class TokenSource {
  */
 function lifetime(value: unknown): number | undefined {
 	const seconds =
-		typeof value === "number" ? value : typeof value === "string" && /^\d+$/u.test(value) ? Number(value) : NaN;
+		typeof value === "number"
+			? value
+			: typeof value === "string" && /^\d+$/u.test(value)
+				? Number(value)
+				: NaN;
 	return Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
 }
 

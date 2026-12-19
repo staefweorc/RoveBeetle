@@ -3,7 +3,13 @@ import { describe, test } from "node:test";
 
 import type { TemplateOf } from "../../src/call.js";
 import { RoveError } from "../../src/errors.js";
-import { checkVariables, lookupIn, resolveTemplate, substitute, variablesIn } from "../../src/variables.js";
+import {
+	checkVariables,
+	lookupIn,
+	resolveTemplate,
+	substitute,
+	variablesIn,
+} from "../../src/variables.js";
 
 const values = new Map([
 	["KEY", "k1"],
@@ -15,13 +21,22 @@ const lookup = lookupIn(values, "tool_a");
 /** Records every name asked for, which is how the generator collects them. */
 function recorder(): { names: string[]; lookup: (name: string) => string } {
 	const names: string[] = [];
-	return { names, lookup: (name) => (names.push(name), `<${name}>`) };
+	return {
+		names,
+		lookup: (name) => {
+			names.push(name);
+			return `<${name}>`;
+		},
+	};
 }
 
 describe("variables in text", () => {
 	test("both ${NAME} and $NAME are variables", () => {
 		assert.deepEqual(variablesIn("https://${HOST}/x?k=$KEY"), ["HOST", "KEY"]);
-		assert.equal(substitute("https://${HOST}/x?k=$KEY", lookup), "https://api.example.com/x?k=k1");
+		assert.equal(
+			substitute("https://${HOST}/x?k=$KEY", lookup),
+			"https://api.example.com/x?k=k1",
+		);
 	});
 
 	test("a bare name ends at the first character that cannot be in a name", () => {
@@ -33,8 +48,8 @@ describe("variables in text", () => {
 	});
 
 	test("a string mentioning $ref is left alone, because it is a JSON Schema reference", () => {
-		assert.deepEqual(variablesIn("{\"$ref\": \"#/defs/$KEY\"}"), []);
-		assert.equal(substitute("{\"$ref\": \"$KEY\"}", lookup), "{\"$ref\": \"$KEY\"}");
+		assert.deepEqual(variablesIn('{"$ref": "#/defs/$KEY"}'), []);
+		assert.equal(substitute('{"$ref": "$KEY"}', lookup), '{"$ref": "$KEY"}');
 	});
 
 	test("$refresh_token is a variable, not a $ref", () => {
@@ -62,17 +77,20 @@ describe("variables in text", () => {
 				error instanceof RoveError &&
 				error.code === "variable_missing" &&
 				error.tool === "tool_a" &&
-				error.message.includes("NOPE")
+				error.message.includes("NOPE"),
 		);
 	});
 });
 
 describe("checking the values a client is given", () => {
 	test("non-empty strings are accepted", () => {
-		assert.deepEqual([...checkVariables({ A: "x", B: "y" })], [
-			["A", "x"],
-			["B", "y"],
-		]);
+		assert.deepEqual(
+			[...checkVariables({ A: "x", B: "y" })],
+			[
+				["A", "x"],
+				["B", "y"],
+			],
+		);
 	});
 
 	test("no variables at all is accepted", () => {
@@ -87,8 +105,12 @@ describe("checking the values a client is given", () => {
 		["an object", {}],
 	] as const) {
 		test(`${label} is refused, naming the variable`, () => {
-			assert.throws(() => checkVariables({ API_KEY: value }), (error: unknown) =>
-				error instanceof RoveError && error.code === "variable_missing" && error.message.includes("API_KEY")
+			assert.throws(
+				() => checkVariables({ API_KEY: value }),
+				(error: unknown) =>
+					error instanceof RoveError &&
+					error.code === "variable_missing" &&
+					error.message.includes("API_KEY"),
 			);
 		});
 	}
@@ -104,7 +126,13 @@ describe("which template fields are substituted", () => {
 			contentType: "application/$NOT_A_VARIABLE",
 			headers: { "x-$NAME": "$HEADER" },
 			headerFields: [],
-			auth: { type: "oauth2", tokenUrl: "$TOKEN_URL", clientId: "$ID", clientSecret: "$SECRET", scope: "$SCOPE" },
+			auth: {
+				type: "oauth2",
+				tokenUrl: "$TOKEN_URL",
+				clientId: "$ID",
+				clientSecret: "$SECRET",
+				scope: "$SCOPE",
+			},
 		};
 		const resolved = resolveTemplate("http", template, lookup);
 		assert.deepEqual(names, ["HOST", "HEADER", "TOKEN_URL", "ID", "SECRET", "SCOPE"]);
@@ -125,7 +153,7 @@ describe("which template fields are substituted", () => {
 				headerFields: [],
 				auth: { type: "api_key", key: "Bearer ${KEY}", name: "$NAME", location: "header" },
 			},
-			lookup
+			lookup,
 		);
 		assert.deepEqual(names, ["KEY"]);
 	});
@@ -142,7 +170,7 @@ describe("which template fields are substituted", () => {
 				auth: { type: "basic", username: "$USER", password: "$PASS" },
 				dataFormat: "json",
 			},
-			lookup
+			lookup,
 		);
 		assert.deepEqual(names, ["USER", "PASS"]);
 	});
@@ -158,7 +186,7 @@ describe("which template fields are substituted", () => {
 				headers: {},
 				headerFields: [],
 			},
-			lookup
+			lookup,
 		);
 		assert.deepEqual(names, ["HOST"]);
 		assert.equal(resolved.query, "query Q($id: ID!) { user(id: $id) { name } }");
@@ -170,14 +198,14 @@ describe("which template fields are substituted", () => {
 			"websocket",
 			{
 				url: "wss://$HOST",
-				message: "{\"price\": \"$5\"}",
+				message: '{"price": "$5"}',
 				messageFields: [],
 				protocol: "$PROTO",
 				headers: { a: "$H" },
 				headerFields: [],
 				auth: { type: "api_key", key: "$KEY", name: "k", location: "query" },
 			},
-			lookup
+			lookup,
 		);
 		assert.deepEqual(names, ["HOST", "H", "PROTO", "KEY"]);
 	});
@@ -195,7 +223,11 @@ describe("which template fields are substituted", () => {
 			};
 			const resolved =
 				protocol === "tcp"
-					? resolveTemplate("tcp", { ...base, framing: { strategy: "stream", maxResponseSize: 1 } }, lookup)
+					? resolveTemplate(
+							"tcp",
+							{ ...base, framing: { strategy: "stream", maxResponseSize: 1 } },
+							lookup,
+						)
 					: resolveTemplate("udp", { ...base, datagrams: 1 }, lookup);
 			assert.deepEqual(names, ["HOST"], protocol);
 			assert.equal(resolved.requestTemplate, "PAY $AMOUNT");
@@ -209,11 +241,17 @@ describe("which template fields are substituted", () => {
 			{
 				serverName: "s",
 				toolName: "t",
-				server: { transport: "stdio", command: "$BIN", args: ["--key", "$KEY"], env: { $NAME: "$ENV" }, cwd: "$DIR" },
+				server: {
+					transport: "stdio",
+					command: "$BIN",
+					args: ["--key", "$KEY"],
+					env: { $NAME: "$ENV" },
+					cwd: "$DIR",
+				},
 				dataFormat: "auto",
 				unwrapResult: false,
 			},
-			lookup
+			lookup,
 		);
 		assert.deepEqual(names, ["BIN", "KEY", "ENV", "DIR"]);
 	});
@@ -230,7 +268,7 @@ describe("which template fields are substituted", () => {
 				dataFormat: "auto",
 				unwrapResult: false,
 			},
-			lookup
+			lookup,
 		);
 		assert.deepEqual(names, ["HOST", "H", "U", "I", "S"]);
 	});
@@ -240,12 +278,14 @@ describe("which template fields are substituted", () => {
 		const resolved = resolveTemplate(
 			"cli",
 			{
-				commands: [{ command: "echo $HOME UTCP_ARG_x_UTCP_END", appendToFinalOutput: true }],
+				commands: [
+					{ command: "echo $HOME UTCP_ARG_x_UTCP_END", appendToFinalOutput: true },
+				],
 				dataFormat: "text",
 				envVars: { TOKEN: "$TOKEN" },
 				workingDir: "$DIR",
 			},
-			lookup
+			lookup,
 		);
 		assert.deepEqual(names, ["TOKEN", "DIR"]);
 		assert.equal(resolved.commands[0]?.command, "echo $HOME UTCP_ARG_x_UTCP_END");
@@ -253,13 +293,17 @@ describe("which template fields are substituted", () => {
 
 	test("text substitutes nothing, because its content is data", () => {
 		const { names, lookup } = recorder();
-		assert.deepEqual(resolveTemplate("text", { content: "costs $PRICE" }, lookup), { content: "costs $PRICE" });
+		assert.deepEqual(resolveTemplate("text", { content: "costs $PRICE" }, lookup), {
+			content: "costs $PRICE",
+		});
 		assert.deepEqual(names, []);
 	});
 
 	test("file substitutes the path", () => {
 		const { names, lookup } = recorder();
-		assert.deepEqual(resolveTemplate("file", { path: "$DIR/a.txt" }, lookup), { path: "<DIR>/a.txt" });
+		assert.deepEqual(resolveTemplate("file", { path: "$DIR/a.txt" }, lookup), {
+			path: "<DIR>/a.txt",
+		});
 		assert.deepEqual(names, ["DIR"]);
 	});
 

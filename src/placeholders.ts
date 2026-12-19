@@ -23,7 +23,7 @@ export function fillPlaceholders(
 	template: string | Readonly<Record<string, unknown>>,
 	fields: readonly string[],
 	args: Readonly<Record<string, unknown>>,
-	tool: string
+	tool: string,
 ): string {
 	requireFields(fields, args, tool);
 
@@ -44,32 +44,52 @@ export function fillPlainText(
 	template: string,
 	fields: readonly string[],
 	args: Readonly<Record<string, unknown>>,
-	tool: string
+	tool: string,
 ): string {
 	requireFields(fields, args, tool);
 	return fillText(template, fields, args, false);
 }
 
-function requireFields(fields: readonly string[], args: Readonly<Record<string, unknown>>, tool: string): void {
+function requireFields(
+	fields: readonly string[],
+	args: Readonly<Record<string, unknown>>,
+	tool: string,
+): void {
 	for (const name of fields) {
 		if (args[name] === undefined) {
-			throw new RoveError(`argument ${name} is required by the template`, { code: "unsupported_value", tool });
+			throw new RoveError(`argument ${name} is required by the template`, {
+				code: "unsupported_value",
+				tool,
+			});
 		}
 	}
 }
 
-function fillText(text: string, fields: readonly string[], args: Readonly<Record<string, unknown>>, inJson: boolean): string {
+function fillText(
+	text: string,
+	fields: readonly string[],
+	args: Readonly<Record<string, unknown>>,
+	inJson: boolean,
+): string {
 	let out = text;
 	for (const name of fields) {
 		const value = args[name];
 		const inserted =
-			typeof value === "string" ? (inJson ? JSON.stringify(value).slice(1, -1) : value) : JSON.stringify(value);
+			typeof value === "string"
+				? inJson
+					? JSON.stringify(value).slice(1, -1)
+					: value
+				: JSON.stringify(value);
 		out = out.split(`UTCP_ARG_${name}_UTCP_ARG`).join(inserted);
 	}
 	return out;
 }
 
-function fillValue(value: unknown, fields: readonly string[], args: Readonly<Record<string, unknown>>): unknown {
+function fillValue(
+	value: unknown,
+	fields: readonly string[],
+	args: Readonly<Record<string, unknown>>,
+): unknown {
 	if (typeof value === "string") {
 		return fillText(value, fields, args, false);
 	}
@@ -77,7 +97,9 @@ function fillValue(value: unknown, fields: readonly string[], args: Readonly<Rec
 		return value.map((item: unknown) => fillValue(item, fields, args));
 	}
 	if (typeof value === "object" && value !== null) {
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillValue(item, fields, args)]));
+		return Object.fromEntries(
+			Object.entries(value).map(([key, item]) => [key, fillValue(item, fields, args)]),
+		);
 	}
 	return value;
 }

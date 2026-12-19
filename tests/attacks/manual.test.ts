@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { after, before, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { compileGenerated } from "../../tools/compile.js";
 import type { GeneratorConfig } from "../../tools/generator/config.js";
@@ -20,16 +20,16 @@ import { emitSchema } from "../../tools/generator/schema.js";
 
 const PAYLOADS = [
 	"*/ globalThis.__pwned = true; /*",
-	"\"; globalThis.__pwned = true; \"",
+	'"; globalThis.__pwned = true; "',
 	"'; globalThis.__pwned = true; '",
 	"`; globalThis.__pwned = true; `",
 	"${globalThis.__pwned = true}",
 	"</script><script>globalThis.__pwned = true</script>",
-	"\\\"; globalThis.__pwned = true; //",
+	'\\"; globalThis.__pwned = true; //',
 	"line\nglobalThis.__pwned = true;",
 	"line\u2028globalThis.__pwned = true;",
 	"\u0000nul",
-	"\" + (globalThis.__pwned = true) + \"",
+	'" + (globalThis.__pwned = true) + "',
 	"// globalThis.__pwned = true",
 ];
 
@@ -44,9 +44,18 @@ function manual(payload: string, index: number): unknown {
 				inputs: {
 					type: "object",
 					description: payload,
-					properties: { [payload]: { type: "string", description: payload, enum: [payload] }, plain: { type: "string", title: payload } },
+					properties: {
+						[payload]: { type: "string", description: payload, enum: [payload] },
+						plain: { type: "string", title: payload },
+					},
 				},
-				outputs: { type: "object", description: payload, properties: { value: { type: "string", default: payload, examples: [payload] } } },
+				outputs: {
+					type: "object",
+					description: payload,
+					properties: {
+						value: { type: "string", default: payload, examples: [payload] },
+					},
+				},
 				tool_call_template: {
 					call_template_type: "http",
 					url: `https://api.example.com/${encodeURIComponent(payload)}`,
@@ -70,7 +79,11 @@ function manual(payload: string, index: number): unknown {
 			{
 				name: `cli_${index}`,
 				description: payload,
-				tool_call_template: { call_template_type: "cli", commands: [{ command: payload }], env_vars: { PAYLOAD: payload } },
+				tool_call_template: {
+					call_template_type: "cli",
+					commands: [{ command: payload }],
+					env_vars: { PAYLOAD: payload },
+				},
 			},
 		],
 	};
@@ -93,7 +106,13 @@ describe("manual strings cannot inject into generated code", () => {
 		test(`${JSON.stringify(payload)} compiles, runs nothing, and comes back exactly`, async () => {
 			const tools = readManual(manual(payload, index), "attack.json");
 			const planned = plan(tools, config, undefined);
-			const files = new Map([["schema.ts", await emitSchema(planned, payload)], ...[...emitTools(planned, payload)].map(([name, source]): [string, string] => [`tools/${name}`, source])]);
+			const files = new Map([
+				["schema.ts", await emitSchema(planned, payload)],
+				...[...emitTools(planned, payload)].map(([name, source]): [string, string] => [
+					`tools/${name}`,
+					source,
+				]),
+			]);
 
 			const compiled = await compileGenerated(files);
 			assert.equal(compiled.ok, true, compiled.errors);
@@ -108,24 +127,55 @@ describe("manual strings cannot inject into generated code", () => {
 			await writeFile(join(out, "call.ts"), "export {};\n", "utf8");
 
 			delete (globalThis as { __pwned?: unknown }).__pwned;
-			const http = (await import(pathToFileURL(join(out, "tools", "http.ts")).href)) as Record<string, (args: object) => { tool: string; template: Record<string, unknown> }>;
-			const text = (await import(pathToFileURL(join(out, "tools", "text.ts")).href)) as Record<string, () => { template: { content: string } }>;
-			const cli = (await import(pathToFileURL(join(out, "tools", "cli.ts")).href)) as Record<string, () => { template: { commands: { command: string }[]; envVars: Record<string, string> } }>;
-			assert.equal((globalThis as { __pwned?: unknown }).__pwned, undefined, "importing ran injected code");
+			const http = (await import(
+				pathToFileURL(join(out, "tools", "http.ts")).href
+			)) as Record<
+				string,
+				(args: object) => { tool: string; template: Record<string, unknown> }
+			>;
+			const text = (await import(
+				pathToFileURL(join(out, "tools", "text.ts")).href
+			)) as Record<string, () => { template: { content: string } }>;
+			const cli = (await import(pathToFileURL(join(out, "tools", "cli.ts")).href)) as Record<
+				string,
+				() => {
+					template: { commands: { command: string }[]; envVars: Record<string, string> };
+				}
+			>;
+			assert.equal(
+				(globalThis as { __pwned?: unknown }).__pwned,
+				undefined,
+				"importing ran injected code",
+			);
 
 			const httpCall = Object.values(http)[0]?.({});
 			assert.equal(httpCall?.tool, `tool_${index}`);
-			assert.equal(httpCall?.template["url"], `https://api.example.com/${encodeURIComponent(payload)}`);
+			assert.equal(
+				httpCall?.template["url"],
+				`https://api.example.com/${encodeURIComponent(payload)}`,
+			);
 			if (!/[\r\n\0]/u.test(payload)) {
 				assert.deepEqual(httpCall?.template["headers"], { "x-payload": payload });
 			}
-			const texts = Object.values(text).map((build) => build() as unknown as { tool: string; template: { content: string } });
-			assert.deepEqual(texts.map((call) => call.template.content).sort(), ["named", payload].sort());
-			assert.ok(texts.some((call) => call.tool === `named_${index} ${payload}`), "the tool name came back exactly");
+			const texts = Object.values(text).map(
+				(build) => build() as unknown as { tool: string; template: { content: string } },
+			);
+			assert.deepEqual(
+				texts.map((call) => call.template.content).sort(),
+				["named", payload].sort(),
+			);
+			assert.ok(
+				texts.some((call) => call.tool === `named_${index} ${payload}`),
+				"the tool name came back exactly",
+			);
 			const cliCall = Object.values(cli)[0]?.();
 			assert.equal(cliCall?.template.commands[0]?.command, payload);
 			assert.deepEqual(cliCall?.template.envVars, { PAYLOAD: payload });
-			assert.equal((globalThis as { __pwned?: unknown }).__pwned, undefined, "calling ran injected code");
+			assert.equal(
+				(globalThis as { __pwned?: unknown }).__pwned,
+				undefined,
+				"calling ran injected code",
+			);
 		});
 	}
 });

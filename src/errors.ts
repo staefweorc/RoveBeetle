@@ -69,7 +69,10 @@ export class RoveError extends Error {
 	readonly body: string | undefined;
 
 	constructor(message: string, init: RoveErrorInit) {
-		super(`rovebeetle: ${message}`, init.cause === undefined ? undefined : { cause: init.cause });
+		super(
+			`rovebeetle: ${message}`,
+			init.cause === undefined ? undefined : { cause: init.cause },
+		);
 		this.code = init.code;
 		this.tool = init.tool;
 		this.target = init.target;

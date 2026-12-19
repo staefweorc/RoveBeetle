@@ -11,9 +11,10 @@ export class ManualError extends Error {
 
 	constructor(source: string, problems: readonly string[]) {
 		super(
-			[`${source} cannot be generated from, for ${problems.length} reason${problems.length === 1 ? "" : "s"}:`, ...problems.map((problem) => `  ${problem}`)].join(
-				"\n"
-			)
+			[
+				`${source} cannot be generated from, for ${problems.length} reason${problems.length === 1 ? "" : "s"}:`,
+				...problems.map((problem) => `  ${problem}`),
+			].join("\n"),
 		);
 		this.problems = problems;
 	}
@@ -35,7 +36,8 @@ export class Problems {
 	}
 }
 
-export type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
+export type Json =
+	null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 
 /** A JSON object being read, which remembers its path and which keys were read. */
 export class Fields {
@@ -43,7 +45,11 @@ export class Fields {
 	readonly #value: Readonly<Record<string, unknown>>;
 	readonly #problems: Problems;
 
-	private constructor(value: Readonly<Record<string, unknown>>, path: string, problems: Problems) {
+	private constructor(
+		value: Readonly<Record<string, unknown>>,
+		path: string,
+		problems: Problems,
+	) {
 		this.#value = value;
 		this.path = path;
 		this.#problems = problems;
@@ -89,7 +95,10 @@ export class Fields {
 	only(known: readonly string[]): void {
 		for (const key of Object.keys(this.#value)) {
 			if (!known.includes(key)) {
-				this.problem(key, `is not a field of this object; expected one of ${known.join(", ")}`);
+				this.problem(
+					key,
+					`is not a field of this object; expected one of ${known.join(", ")}`,
+				);
 			}
 		}
 	}
@@ -152,7 +161,10 @@ export class Fields {
 			return fallback;
 		}
 		if (!choices.includes(value as T)) {
-			this.problem(key, `must be one of ${choices.map((choice) => JSON.stringify(choice)).join(", ")}, found ${describe(value)}`);
+			this.problem(
+				key,
+				`must be one of ${choices.map((choice) => JSON.stringify(choice)).join(", ")}, found ${describe(value)}`,
+			);
 			return fallback;
 		}
 		return value as T;
@@ -175,7 +187,11 @@ export class Fields {
 		if (value === undefined) {
 			return {};
 		}
-		if (typeof value !== "object" || Array.isArray(value) || Object.values(value as object).some((item) => typeof item !== "string")) {
+		if (
+			typeof value !== "object" ||
+			Array.isArray(value) ||
+			Object.values(value as object).some((item) => typeof item !== "string")
+		) {
 			this.problem(key, `must be an object of strings, found ${describe(value)}`);
 			return {};
 		}
@@ -198,7 +214,9 @@ export class Fields {
 			return undefined;
 		}
 		return value
-			.map((item: unknown, index) => Fields.of(item, `${this.at(key)}[${index}]`, this.#problems))
+			.map((item: unknown, index) =>
+				Fields.of(item, `${this.at(key)}[${index}]`, this.#problems),
+			)
 			.filter((item) => item !== undefined);
 	}
 

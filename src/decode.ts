@@ -14,7 +14,12 @@ import { RoveError } from "./errors.js";
  *
  * @throws {RoveError} `decode_failed`.
  */
-export function decodeData(text: string, format: DataFormat, tool: string, target: string): unknown {
+export function decodeData(
+	text: string,
+	format: DataFormat,
+	tool: string,
+	target: string,
+): unknown {
 	if (format === "text") {
 		return text;
 	}

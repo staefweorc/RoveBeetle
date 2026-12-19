@@ -3,11 +3,13 @@ import { decodeData } from "../decode.js";
 import { RoveError } from "../errors.js";
 import { checkLimit, type ResponseLimit } from "../limit.js";
 import { ensureOk, mediaType, prepareRequest, send } from "../request.js";
-import { Session, type ClientOptions } from "../session.js";
+import { type ClientOptions, Session } from "../session.js";
 import { readEvents } from "../sse.js";
 
 /** Options for an {@link SseClient}. `maxResponseBytes` bounds each event. */
-export interface SseClientOptions<TVariables extends string> extends ClientOptions<TVariables>, ResponseLimit {}
+export interface SseClientOptions<TVariables extends string>
+	extends ClientOptions<TVariables>,
+		ResponseLimit {}
 
 /**
  * Calls `sse` tools: one request, then the events the server sends until it
@@ -42,9 +44,13 @@ export class SseClient<TVariables extends string = never> {
 	 * event over `maxResponseBytes`), `decode_failed`, `redirect_not_followed`,
 	 * and the request errors. An abort rejects with the signal's reason.
 	 */
-	async *stream<TEvent>(call: ToolCall<"sse", TEvent, TVariables>, options: CallOptions = {}): AsyncGenerator<TEvent, void, undefined> {
+	async *stream<TEvent>(
+		call: ToolCall<"sse", TEvent, TVariables>,
+		options: CallOptions = {},
+	): AsyncGenerator<TEvent, void, undefined> {
 		const template = this.#session.resolve(call, ["sse"]);
-		const hasBody = template.bodyField !== undefined && call.args[template.bodyField] !== undefined;
+		const hasBody =
+			template.bodyField !== undefined && call.args[template.bodyField] !== undefined;
 		const prepared = await prepareRequest(
 			{
 				...template,
@@ -55,10 +61,16 @@ export class SseClient<TVariables extends string = never> {
 			call.args,
 			this.#session.tokens,
 			call.tool,
-			options.signal
+			options.signal,
 		);
 		const target = prepared.url.toString();
-		const response = await send(prepared, this.#session.transport, "never", call.tool, options.signal);
+		const response = await send(
+			prepared,
+			this.#session.transport,
+			"never",
+			call.tool,
+			options.signal,
+		);
 
 		await ensureOk(response, prepared, call.tool, this.#limit);
 
@@ -66,12 +78,24 @@ export class SseClient<TVariables extends string = never> {
 			await response.body?.cancel();
 			throw new RoveError(
 				`${target} answered ${JSON.stringify(response.headers.get("content-type") ?? "")} instead of text/event-stream`,
-				{ code: "protocol_error", tool: call.tool, target, status: response.status, headers: response.headers }
+				{
+					code: "protocol_error",
+					tool: call.tool,
+					target,
+					status: response.status,
+					headers: response.headers,
+				},
 			);
 		}
 
 		const wanted = template.eventType ?? "message";
-		for await (const event of readEvents(response.body, this.#limit, call.tool, target, options.signal)) {
+		for await (const event of readEvents(
+			response.body,
+			this.#limit,
+			call.tool,
+			target,
+			options.signal,
+		)) {
 			if (event.type === wanted) {
 				yield decodeData(event.data, template.dataFormat, call.tool, target) as TEvent;
 			}

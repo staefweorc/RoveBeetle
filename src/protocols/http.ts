@@ -1,11 +1,13 @@
 import type { CallOptions, ToolCall } from "../call.js";
 import { RoveError } from "../errors.js";
-import { checkLimit, readLimited, utf8, type ResponseLimit } from "../limit.js";
+import { checkLimit, type ResponseLimit, readLimited, utf8 } from "../limit.js";
 import { ensureOk, mediaType, prepareRequest, send } from "../request.js";
-import { Session, type ClientOptions } from "../session.js";
+import { type ClientOptions, Session } from "../session.js";
 
 /** Options for an {@link HttpClient}. */
-export interface HttpClientOptions<TVariables extends string> extends ClientOptions<TVariables>, ResponseLimit {}
+export interface HttpClientOptions<TVariables extends string>
+	extends ClientOptions<TVariables>,
+		ResponseLimit {}
 
 /**
  * Calls `http` tools: one request, one response.
@@ -43,10 +45,25 @@ export class HttpClient<TVariables extends string = never> {
 	 * `token_request_failed`, `variable_missing`). An abort rejects with the
 	 * signal's reason.
 	 */
-	async call<TResult>(call: ToolCall<"http", TResult, TVariables>, options: CallOptions = {}): Promise<TResult> {
+	async call<TResult>(
+		call: ToolCall<"http", TResult, TVariables>,
+		options: CallOptions = {},
+	): Promise<TResult> {
 		const template = this.#session.resolve(call, ["http"]);
-		const prepared = await prepareRequest(template, call.args, this.#session.tokens, call.tool, options.signal);
-		const response = await send(prepared, this.#session.transport, "same-origin", call.tool, options.signal);
+		const prepared = await prepareRequest(
+			template,
+			call.args,
+			this.#session.tokens,
+			call.tool,
+			options.signal,
+		);
+		const response = await send(
+			prepared,
+			this.#session.transport,
+			"same-origin",
+			call.tool,
+			options.signal,
+		);
 
 		await ensureOk(response, prepared, call.tool, this.#limit);
 
@@ -56,7 +73,9 @@ export class HttpClient<TVariables extends string = never> {
 		}
 
 		const target = prepared.url.toString();
-		const text = utf8(await readLimited(response, this.#limit, call.tool, target, options.signal));
+		const text = utf8(
+			await readLimited(response, this.#limit, call.tool, target, options.signal),
+		);
 		const media = mediaType(response);
 
 		if (media !== "application/json" && !media.endsWith("+json")) {

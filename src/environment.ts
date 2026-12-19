@@ -10,10 +10,37 @@
 export const DEFAULT_INHERITED: Readonly<Record<"unix" | "windows", readonly string[]>> = {
 	unix: ["PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "USER", "LOGNAME", "SHELL", "TZ", "TERM"],
 	windows: [
-		"PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "USERPROFILE", "USERNAME",
-		"USERDOMAIN", "COMPUTERNAME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "ALLUSERSPROFILE",
-		"PUBLIC", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "OS", "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER",
-		"PROCESSOR_LEVEL", "PROCESSOR_REVISION", "NUMBER_OF_PROCESSORS", "PSMODULEPATH", "LOGONSERVER", "SESSIONNAME",
+		"PATH",
+		"PATHEXT",
+		"SYSTEMROOT",
+		"SYSTEMDRIVE",
+		"WINDIR",
+		"COMSPEC",
+		"TEMP",
+		"TMP",
+		"USERPROFILE",
+		"USERNAME",
+		"USERDOMAIN",
+		"COMPUTERNAME",
+		"HOMEDRIVE",
+		"HOMEPATH",
+		"APPDATA",
+		"LOCALAPPDATA",
+		"PROGRAMDATA",
+		"ALLUSERSPROFILE",
+		"PUBLIC",
+		"PROGRAMFILES",
+		"PROGRAMFILES(X86)",
+		"PROGRAMW6432",
+		"OS",
+		"PROCESSOR_ARCHITECTURE",
+		"PROCESSOR_IDENTIFIER",
+		"PROCESSOR_LEVEL",
+		"PROCESSOR_REVISION",
+		"NUMBER_OF_PROCESSORS",
+		"PSMODULEPATH",
+		"LOGONSERVER",
+		"SESSIONNAME",
 		"USERDNSDOMAIN",
 	],
 };
@@ -23,7 +50,11 @@ export const DEFAULT_INHERITED: Readonly<Record<"unix" | "windows", readonly str
  * case-insensitive, but a plain copy of `process.env` keeps the host's
  * spelling (`Path`, `SystemRoot`), so the lookup ignores case there.
  */
-export function lookupEnv(environment: Readonly<Record<string, string | undefined>>, name: string, windows: boolean): string | undefined {
+export function lookupEnv(
+	environment: Readonly<Record<string, string | undefined>>,
+	name: string,
+	windows: boolean,
+): string | undefined {
 	const exact = environment[name];
 	if (exact !== undefined || !windows) {
 		return exact;

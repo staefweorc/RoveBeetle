@@ -19,7 +19,9 @@ export type GetForecastResult = components["schemas"]["GetForecastResult"];
  * Needs the variables `WEATHER_API_KEY`.
  * Auth: an api key in the header "X-Api-Key".
  */
-export function getForecast(args: GetForecastArgs): ToolCall<"http", GetForecastResult, "WEATHER_API_KEY"> {
+export function getForecast(
+	args: GetForecastArgs,
+): ToolCall<"http", GetForecastResult, "WEATHER_API_KEY"> {
 	return {
 		protocol: "http",
 		tool: "get_forecast",

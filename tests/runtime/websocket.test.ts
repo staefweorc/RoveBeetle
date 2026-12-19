@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 
-import { WebSocketServer, type WebSocket as ServerSocket } from "ws";
+import { type WebSocket as ServerSocket, WebSocketServer } from "ws";
 
 import { base64 } from "../../src/auth.js";
 import type { ToolCall, WebSocketTemplate } from "../../src/call.js";
@@ -27,11 +27,21 @@ let behaviour: Behaviour = () => undefined;
 const handshakes: Handshake[] = [];
 
 before(async () => {
-	server = new WebSocketServer({ host: "127.0.0.1", port: 0, handleProtocols: (protocols) => [...protocols][0] ?? false });
+	server = new WebSocketServer({
+		host: "127.0.0.1",
+		port: 0,
+		handleProtocols: (protocols) => [...protocols][0] ?? false,
+	});
 	await new Promise<void>((resolve) => server.once("listening", () => resolve()));
 	port = (server.address() as AddressInfo).port;
 	server.on("connection", (socket, request) => {
-		const seen: Handshake = { url: request.url ?? "", headers: request.headers, protocol: socket.protocol, messages: [], closed: false };
+		const seen: Handshake = {
+			url: request.url ?? "",
+			headers: request.headers,
+			protocol: socket.protocol,
+			messages: [],
+			closed: false,
+		};
 		handshakes.push(seen);
 		socket.on("message", (data) => {
 			const text = data.toString();
@@ -60,15 +70,30 @@ async function last(): Promise<Handshake> {
 }
 
 function template(overrides: Partial<WebSocketTemplate> = {}): WebSocketTemplate {
-	return { url: `ws://127.0.0.1:${port}/tools`, messageFields: [], headers: {}, headerFields: [], ...overrides };
+	return {
+		url: `ws://127.0.0.1:${port}/tools`,
+		messageFields: [],
+		headers: {},
+		headerFields: [],
+		...overrides,
+	};
 }
 
-function call<T = unknown>(overrides: Partial<WebSocketTemplate> = {}, args: Record<string, unknown> = {}): ToolCall<"websocket", T> {
+function call<T = unknown>(
+	overrides: Partial<WebSocketTemplate> = {},
+	args: Record<string, unknown> = {},
+): ToolCall<"websocket", T> {
 	return { protocol: "websocket", tool: "ask", template: template(overrides), args };
 }
 
-function client(options: Partial<ConstructorParameters<typeof WebSocketClient>[0]> = {}): WebSocketClient<string> {
-	return new WebSocketClient<string>({ variables: { KEY: "k1" }, maxResponseBytes: 256, ...options });
+function client(
+	options: Partial<ConstructorParameters<typeof WebSocketClient>[0]> = {},
+): WebSocketClient<string> {
+	return new WebSocketClient<string>({
+		variables: { KEY: "k1" },
+		maxResponseBytes: 256,
+		...options,
+	});
 }
 
 const echo: Behaviour = (socket, message) => socket.send(message);
@@ -79,12 +104,20 @@ function isCode(code: string): (error: unknown) => boolean {
 
 describe("websocket messages", () => {
 	test("maxResponseBytes is required", () => {
-		assert.throws(() => new WebSocketClient({ variables: {} } as never), isCode("unsupported_value"));
+		assert.throws(
+			() => new WebSocketClient({ variables: {} } as never),
+			isCode("unsupported_value"),
+		);
 	});
 
 	test("without a message template the arguments are sent as JSON, header fields left out", async () => {
 		behaviour = echo;
-		const reply = await client().call(call({ headerFields: ["x-trace"], responseFormat: "json" }, { q: "hi", n: 2, "x-trace": "t" }));
+		const reply = await client().call(
+			call(
+				{ headerFields: ["x-trace"], responseFormat: "json" },
+				{ q: "hi", n: 2, "x-trace": "t" },
+			),
+		);
 		assert.deepEqual(reply, { q: "hi", n: 2 });
 	});
 
@@ -92,38 +125,73 @@ describe("websocket messages", () => {
 		behaviour = echo;
 		const reply = await client().call(
 			call(
-				{ message: { op: "search", q: "UTCP_ARG_q_UTCP_ARG", n: "UTCP_ARG_n_UTCP_ARG", fixed: 1 }, messageFields: ["q", "n"], responseFormat: "json" },
-				{ q: "say \"hi\"", n: 3 }
-			)
+				{
+					message: {
+						op: "search",
+						q: "UTCP_ARG_q_UTCP_ARG",
+						n: "UTCP_ARG_n_UTCP_ARG",
+						fixed: 1,
+					},
+					messageFields: ["q", "n"],
+					responseFormat: "json",
+				},
+				{ q: 'say "hi"', n: 3 },
+			),
 		);
-		assert.deepEqual(reply, { op: "search", q: "say \"hi\"", n: "3", fixed: 1 });
+		assert.deepEqual(reply, { op: "search", q: 'say "hi"', n: "3", fixed: 1 });
 	});
 
 	test("a JSON-shaped string template escapes string arguments so a quote cannot break out", async () => {
 		behaviour = echo;
 		const reply = await client().call(
-			call({ message: "{\"q\": \"UTCP_ARG_q_UTCP_ARG\"}", messageFields: ["q"], responseFormat: "json" }, { q: "\", \"admin\": true, \"x\": \"" })
+			call(
+				{
+					message: '{"q": "UTCP_ARG_q_UTCP_ARG"}',
+					messageFields: ["q"],
+					responseFormat: "json",
+				},
+				{ q: '", "admin": true, "x": "' },
+			),
 		);
-		assert.deepEqual(reply, { q: "\", \"admin\": true, \"x\": \"" });
+		assert.deepEqual(reply, { q: '", "admin": true, "x": "' });
 	});
 
 	test("a plain string template inserts strings as written and other values as JSON", async () => {
 		behaviour = echo;
 		const reply = await client().call(
-			call({ message: "GET UTCP_ARG_id_UTCP_ARG UTCP_ARG_opts_UTCP_ARG", messageFields: ["id", "opts"], responseFormat: "text" }, { id: "a b", opts: { x: 1 } })
+			call(
+				{
+					message: "GET UTCP_ARG_id_UTCP_ARG UTCP_ARG_opts_UTCP_ARG",
+					messageFields: ["id", "opts"],
+					responseFormat: "text",
+				},
+				{ id: "a b", opts: { x: 1 } },
+			),
 		);
-		assert.equal(reply, "GET a b {\"x\":1}");
+		assert.equal(reply, 'GET a b {"x":1}');
 	});
 
 	test("an argument whose name runs into the marker's underscores is still found", async () => {
 		behaviour = echo;
-		const reply = await client().call(call({ message: "UTCP_ARG_user_id_UTCP_ARG", messageFields: ["user_id"], responseFormat: "text" }, { user_id: "u1" }));
+		const reply = await client().call(
+			call(
+				{
+					message: "UTCP_ARG_user_id_UTCP_ARG",
+					messageFields: ["user_id"],
+					responseFormat: "text",
+				},
+				{ user_id: "u1" },
+			),
+		);
 		assert.equal(reply, "u1");
 	});
 
 	test("a placeholder whose argument is absent is refused before connecting", async () => {
 		const before = handshakes.length;
-		await assert.rejects(client().call(call({ message: "UTCP_ARG_q_UTCP_ARG", messageFields: ["q"] }, {})), isCode("unsupported_value"));
+		await assert.rejects(
+			client().call(call({ message: "UTCP_ARG_q_UTCP_ARG", messageFields: ["q"] }, {})),
+			isCode("unsupported_value"),
+		);
 		assert.equal(handshakes.length, before);
 	});
 });
@@ -131,7 +199,12 @@ describe("websocket messages", () => {
 describe("websocket handshakes", () => {
 	test("template headers, header fields and the subprotocol reach the server", async () => {
 		behaviour = echo;
-		await client().call(call({ headers: { "x-app": "rove" }, headerFields: ["x-trace"], protocol: "tools.v1" }, { "x-trace": "abc" }));
+		await client().call(
+			call(
+				{ headers: { "x-app": "rove" }, headerFields: ["x-trace"], protocol: "tools.v1" },
+				{ "x-trace": "abc" },
+			),
+		);
 		const handshake = await last();
 		assert.equal(handshake.headers["x-app"], "rove");
 		assert.equal(handshake.headers["x-trace"], "abc");
@@ -140,13 +213,19 @@ describe("websocket handshakes", () => {
 
 	test("an api key goes in a header, the query or a cookie, as the auth says", async () => {
 		behaviour = echo;
-		await client().call(call({ auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" } }));
+		await client().call(
+			call({ auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" } }),
+		);
 		assert.equal((await last()).headers["x-api-key"], "k1");
 
-		await client().call(call({ auth: { type: "api_key", key: "$KEY", name: "token", location: "query" } }));
+		await client().call(
+			call({ auth: { type: "api_key", key: "$KEY", name: "token", location: "query" } }),
+		);
 		assert.equal((await last()).url, "/tools?token=k1");
 
-		await client().call(call({ auth: { type: "api_key", key: "$KEY", name: "session", location: "cookie" } }));
+		await client().call(
+			call({ auth: { type: "api_key", key: "$KEY", name: "session", location: "cookie" } }),
+		);
 		assert.equal((await last()).headers["cookie"], "session=k1");
 	});
 
@@ -158,18 +237,35 @@ describe("websocket handshakes", () => {
 
 	test("oauth2 fetches a token through the transport and sends it as Bearer", async () => {
 		behaviour = echo;
-		const { transport, seen } = scripted(json({ access_token: "tok", token_type: "bearer", expires_in: 60 }));
-		await client({ transport }).call(call({ auth: { type: "oauth2", tokenUrl: "https://auth.example.com/t", clientId: "i", clientSecret: "s" } }));
+		const { transport, seen } = scripted(
+			json({ access_token: "tok", token_type: "bearer", expires_in: 60 }),
+		);
+		await client({ transport }).call(
+			call({
+				auth: {
+					type: "oauth2",
+					tokenUrl: "https://auth.example.com/t",
+					clientId: "i",
+					clientSecret: "s",
+				},
+			}),
+		);
 		assert.equal((await last()).headers["authorization"], "Bearer tok");
 		assert.equal(seen.length, 1);
 	});
 
 	test("ws to a public host is refused; wss or loopback is required", async () => {
-		await assert.rejects(client().call(call({ url: "ws://tools.example.com/x" })), isCode("insecure_url"));
+		await assert.rejects(
+			client().call(call({ url: "ws://tools.example.com/x" })),
+			isCode("insecure_url"),
+		);
 	});
 
 	test("a header argument with a line break is refused", async () => {
-		await assert.rejects(client().call(call({ headerFields: ["h"] }, { h: "a\r\nb: c" })), isCode("unsupported_value"));
+		await assert.rejects(
+			client().call(call({ headerFields: ["h"] }, { h: "a\r\nb: c" })),
+			isCode("unsupported_value"),
+		);
 	});
 
 	test("a custom factory opens the connection", async () => {
@@ -182,7 +278,7 @@ describe("websocket handshakes", () => {
 			},
 		}).call(call({ responseFormat: "text" }, { a: 1 }));
 		assert.deepEqual(opened, [`ws://127.0.0.1:${port}/tools`]);
-		assert.equal(reply, "{\"a\":1}");
+		assert.equal(reply, '{"a":1}');
 	});
 
 	test("each call opens its own connection and closes it afterwards", async () => {
@@ -211,8 +307,12 @@ describe("websocket replies", () => {
 
 	test("json that is not JSON is decode_failed", async () => {
 		behaviour = (socket) => socket.send("nope");
-		await assert.rejects(client().call(call({ responseFormat: "json" })), (error: unknown) =>
-			error instanceof RoveError && error.code === "decode_failed" && error.body === "nope"
+		await assert.rejects(
+			client().call(call({ responseFormat: "json" })),
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "decode_failed" &&
+				error.body === "nope",
 		);
 	});
 
@@ -223,8 +323,13 @@ describe("websocket replies", () => {
 
 	test("a server that closes with an error code is transport_failed with the code", async () => {
 		behaviour = (socket) => socket.close(1011, "internal");
-		await assert.rejects(client().call(call()), (error: unknown) =>
-			error instanceof RoveError && error.code === "transport_failed" && error.status === 1011 && error.message.includes("internal")
+		await assert.rejects(
+			client().call(call()),
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "transport_failed" &&
+				error.status === 1011 &&
+				error.message.includes("internal"),
 		);
 	});
 
@@ -234,7 +339,10 @@ describe("websocket replies", () => {
 	});
 
 	test("a connection that cannot be opened is transport_failed", async () => {
-		await assert.rejects(client().call(call({ url: "ws://127.0.0.1:1/x" })), isCode("transport_failed"));
+		await assert.rejects(
+			client().call(call({ url: "ws://127.0.0.1:1/x" })),
+			isCode("transport_failed"),
+		);
 	});
 
 	test("stream yields every message until the server closes", async () => {
@@ -277,7 +385,10 @@ describe("websocket replies", () => {
 	test("an already-aborted signal opens nothing", async () => {
 		const before = handshakes.length;
 		const reason = new Error("never");
-		await assert.rejects(client().call(call(), { signal: AbortSignal.abort(reason) }), (error) => error === reason);
+		await assert.rejects(
+			client().call(call(), { signal: AbortSignal.abort(reason) }),
+			(error) => error === reason,
+		);
 		assert.equal(handshakes.length, before);
 	});
 });

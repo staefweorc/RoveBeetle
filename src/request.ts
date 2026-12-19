@@ -44,7 +44,7 @@ export async function prepareRequest(
 	args: Readonly<Record<string, unknown>>,
 	tokens: TokenSource,
 	tool: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): Promise<PreparedRequest> {
 	const remaining = new Map(Object.entries(args).filter(([, value]) => value !== undefined));
 	const headers = new Headers();
@@ -67,7 +67,11 @@ export async function prepareRequest(
 		body = encodeBody(value, headers.get("content-type") ?? "", shape.bodyField, tool);
 	}
 
-	const url = secureUrl(fillPath(shape.url, shape.pathFields, remaining, tool), HTTP_SCHEMES, tool);
+	const url = secureUrl(
+		fillPath(shape.url, shape.pathFields, remaining, tool),
+		HTTP_SCHEMES,
+		tool,
+	);
 
 	for (const [name, value] of remaining) {
 		appendQuery(url.searchParams, name, value, tool);
@@ -78,9 +82,17 @@ export async function prepareRequest(
 	}
 
 	const queryCredential: readonly [string, string] | undefined =
-		shape.auth?.type === "api_key" && shape.auth.location === "query" ? [shape.auth.name, shape.auth.key] : undefined;
+		shape.auth?.type === "api_key" && shape.auth.location === "query"
+			? [shape.auth.name, shape.auth.key]
+			: undefined;
 
-	return { url, method: shape.method, headers, body, ...(queryCredential === undefined ? {} : { queryCredential }) };
+	return {
+		url,
+		method: shape.method,
+		headers,
+		body,
+		...(queryCredential === undefined ? {} : { queryCredential }),
+	};
 }
 
 /**
@@ -92,16 +104,21 @@ function fillPath(
 	template: string,
 	names: readonly string[],
 	remaining: Map<string, unknown>,
-	tool: string
+	tool: string,
 ): string {
 	let url = template;
 	for (const name of names) {
 		const value = remaining.get(name);
 		remaining.delete(name);
 		if (value === undefined || value === null) {
-			throw new RoveError(`path parameter ${name} is required`, { code: "unsupported_value", tool });
+			throw new RoveError(`path parameter ${name} is required`, {
+				code: "unsupported_value",
+				tool,
+			});
 		}
-		url = url.split(`{${name}}`).join(encodeURIComponent(scalar(name, value, "the URL path", tool)));
+		url = url
+			.split(`{${name}}`)
+			.join(encodeURIComponent(scalar(name, value, "the URL path", tool)));
 	}
 	return url;
 }
@@ -140,7 +157,12 @@ function scalar(name: string, value: unknown, where: string, tool: string): stri
  * @throws {RoveError} `unsupported_value` for a value that is not a scalar,
  * or one with a line break or NUL, which could add a header of its own.
  */
-export function setHeaderFields(headers: Headers, fields: readonly string[], args: Readonly<Record<string, unknown>>, tool: string): void {
+export function setHeaderFields(
+	headers: Headers,
+	fields: readonly string[],
+	args: Readonly<Record<string, unknown>>,
+	tool: string,
+): void {
 	for (const name of fields) {
 		const value = args[name];
 		if (value !== undefined && value !== null) {
@@ -151,7 +173,10 @@ export function setHeaderFields(headers: Headers, fields: readonly string[], arg
 
 function headerValue(name: string, value: string, tool: string): string {
 	if (HEADER_BREAK.test(value)) {
-		throw new RoveError(`header ${name} contains a line break or NUL`, { code: "unsupported_value", tool });
+		throw new RoveError(`header ${name} contains a line break or NUL`, {
+			code: "unsupported_value",
+			tool,
+		});
 	}
 	return value;
 }
@@ -165,13 +190,23 @@ function headerValue(name: string, value: string, tool: string): string {
  * | `application/x-www-form-urlencoded` | an object of scalars or scalar arrays | form fields |
  * | anything else | a string | as written |
  */
-function encodeBody(value: unknown, contentType: string, field: string, tool: string): string | URLSearchParams {
+function encodeBody(
+	value: unknown,
+	contentType: string,
+	field: string,
+	tool: string,
+): string | URLSearchParams {
 	const media = contentType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
 
 	if (media === "application/json" || media.endsWith("+json")) {
 		return JSON.stringify(value);
 	}
-	if (media === "application/x-www-form-urlencoded" && typeof value === "object" && value !== null && !Array.isArray(value)) {
+	if (
+		media === "application/x-www-form-urlencoded" &&
+		typeof value === "object" &&
+		value !== null &&
+		!Array.isArray(value)
+	) {
 		const form = new URLSearchParams();
 		for (const [name, item] of Object.entries(value)) {
 			if (item !== undefined) {
@@ -185,7 +220,7 @@ function encodeBody(value: unknown, contentType: string, field: string, tool: st
 	}
 	throw new RoveError(
 		`argument ${field} is ${describe(value)}, which cannot be sent as ${media.length > 0 ? media : "a body with no content type"}`,
-		{ code: "unsupported_value", tool }
+		{ code: "unsupported_value", tool },
 	);
 }
 
@@ -193,7 +228,9 @@ function describe(value: unknown): string {
 	if (value === null) {
 		return "null";
 	}
-	return Array.isArray(value) ? "an array" : `a${typeof value === "object" ? "n" : ""} ${typeof value}`;
+	return Array.isArray(value)
+		? "an array"
+		: `a${typeof value === "object" ? "n" : ""} ${typeof value}`;
 }
 
 /** How a request treats redirects. */
@@ -224,7 +261,7 @@ export async function send(
 	transport: Transport,
 	rule: RedirectRule,
 	tool: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): Promise<Response> {
 	let current = prepared;
 
@@ -244,18 +281,21 @@ export async function send(
 			if (signal?.aborted === true) {
 				throw signal.reason;
 			}
-			throw new RoveError(`${current.method} ${current.url.origin} failed before a response arrived`, {
-				code: "transport_failed",
-				tool,
-				target: current.url.toString(),
-				cause,
-			});
+			throw new RoveError(
+				`${current.method} ${current.url.origin} failed before a response arrived`,
+				{
+					code: "transport_failed",
+					tool,
+					target: current.url.toString(),
+					cause,
+				},
+			);
 		}
 
 		if (response.type === "opaqueredirect") {
 			throw new RoveError(
 				`${current.url.origin} redirected and this runtime hides where to, so the redirect could not be checked`,
-				{ code: "redirect_not_followed", tool, target: current.url.toString() }
+				{ code: "redirect_not_followed", tool, target: current.url.toString() },
 			);
 		}
 
@@ -270,25 +310,42 @@ export async function send(
 		if (rule === "never") {
 			throw new RoveError(
 				`${current.url.toString()} redirected to ${next.toString()}; streaming calls do not follow redirects, point the template at the final URL`,
-				{ code: "redirect_not_followed", tool, target: current.url.toString(), status: response.status }
+				{
+					code: "redirect_not_followed",
+					tool,
+					target: current.url.toString(),
+					status: response.status,
+				},
 			);
 		}
 		if (next.origin !== current.url.origin) {
 			throw new RoveError(
 				`${current.url.toString()} redirected to another origin, ${next.origin}; cross-origin redirects are not followed`,
-				{ code: "cross_origin_redirect", tool, target: next.toString(), status: response.status }
+				{
+					code: "cross_origin_redirect",
+					tool,
+					target: next.toString(),
+					status: response.status,
+				},
 			);
 		}
 		if (hop + 1 >= MAX_REDIRECTS) {
-			throw new RoveError(`${prepared.url.toString()} redirected more than ${MAX_REDIRECTS} times`, {
-				code: "redirect_not_followed",
-				tool,
-				target: next.toString(),
-				status: response.status,
-			});
+			throw new RoveError(
+				`${prepared.url.toString()} redirected more than ${MAX_REDIRECTS} times`,
+				{
+					code: "redirect_not_followed",
+					tool,
+					target: next.toString(),
+					status: response.status,
+				},
+			);
 		}
 
-		current = redirected(current, secureUrl(next.toString(), HTTP_SCHEMES, tool), response.status);
+		current = redirected(
+			current,
+			secureUrl(next.toString(), HTTP_SCHEMES, tool),
+			response.status,
+		);
 	}
 }
 
@@ -311,7 +368,13 @@ function redirected(previous: PreparedRequest, url: URL, status: number): Prepar
 	}
 
 	const headers = new Headers(previous.headers);
-	for (const name of ["content-type", "content-length", "content-encoding", "content-language", "content-location"]) {
+	for (const name of [
+		"content-type",
+		"content-length",
+		"content-encoding",
+		"content-language",
+		"content-location",
+	]) {
 		headers.delete(name);
 	}
 	return { ...previous, url, method: "GET", headers, body: undefined };
@@ -326,24 +389,29 @@ export async function ensureOk(
 	response: Response,
 	prepared: PreparedRequest,
 	tool: string,
-	limit: number
+	limit: number,
 ): Promise<void> {
 	if (response.ok) {
 		return;
 	}
 	const body = await readForError(response, limit);
 	const statusText = response.statusText.length > 0 ? ` ${response.statusText}` : "";
-	throw new RoveError(`${prepared.method} ${prepared.url.toString()} failed with HTTP ${response.status}${statusText}`, {
-		code: "status",
-		tool,
-		target: prepared.url.toString(),
-		status: response.status,
-		headers: response.headers,
-		body,
-	});
+	throw new RoveError(
+		`${prepared.method} ${prepared.url.toString()} failed with HTTP ${response.status}${statusText}`,
+		{
+			code: "status",
+			tool,
+			target: prepared.url.toString(),
+			status: response.status,
+			headers: response.headers,
+			body,
+		},
+	);
 }
 
 /** The media type of a response, lowercased, without parameters. */
 export function mediaType(response: Response): string {
-	return (response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+	return (
+		(response.headers.get("content-type") ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? ""
+	);
 }

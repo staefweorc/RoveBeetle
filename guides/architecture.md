@@ -16,7 +16,7 @@ in production. They also make choices on the caller's behalf that we would
 not make; section 14 lists them.
 
 Done looks like this: a maintainer points RoveBeetle at a manual, runs
-`npm run generate`, reviews a diff with one typed function per tool, and
+`bun run generate`, reviews a diff with one typed function per tool, and
 publishes it as their own package. A client given the wrong credentials does
 not compile. When the manual changes, the next run reports which public names
 appeared and disappeared.
@@ -39,9 +39,9 @@ Out of scope, and where each goes, is in [Boundaries](./boundaries.md).
 
 ## 3. Constraints
 
-- TypeScript, ESM. The published client runs on Node 22 and later and Bun
-  1.4.4 and later; the generator runs on Node. CI covers Node 22 and 24 and Bun
-  1.4.4 and latest, each on Linux, macOS and Windows.
+- TypeScript, ESM. The published client runs on Node 26 and later and Bun
+  1.5.0 and later; the generator runs on Node. CI covers Node 26 and Bun
+  1.5.0, each on Linux, macOS and Windows.
 - No runtime dependencies.
 - The root and the `http`, `sse`, `streamable-http`, `graphql`, `websocket`
   and `text` subpaths import no `node:` module. `cli`, `tcp`, `udp` and `file`
@@ -49,8 +49,8 @@ Out of scope, and where each goes, is in [Boundaries](./boundaries.md).
   stdio server is used.
 - The spec is the `python-utcp` pydantic models at bb8e2f6 (2026-10-25) and
   `utcp-specification` at 4a9ed93 (2026-09-16).
-- Tooling as in dung-beetle-template: the node test runner through tsx, ESLint
-  flat config, lefthook, git-cliff, `release.sh`, publishing by hand.
+- Tooling as in dung-beetle-template: the node test runner through tsx, Biome
+  config, lefthook, git-cliff, `release.sh`, publishing by hand.
 
 ## 4. Quality goals
 
@@ -81,7 +81,7 @@ first: it does all the schema work.
 
 ```mermaid
 flowchart LR
-  maint([Maintainer]) -->|"runs npm run generate, reviews the diff"| rb[RoveBeetle generator: turns a manual into a typed client]
+  maint([Maintainer]) -->|"runs bun run generate, reviews the diff"| rb[RoveBeetle generator: turns a manual into a typed client]
   rb -->|"reads or discovers the manual, build time"| src[(Manual source)]
   maint -->|"publishes by hand (npm)"| pkg[Generated client package]
   app([Consumer's program]) -->|"calls typed tool functions (in process)"| pkg

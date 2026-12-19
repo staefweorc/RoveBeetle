@@ -111,7 +111,11 @@ export interface WebSocketTemplate {
 
 /** How a TCP response is cut out of the stream. */
 export type TcpFraming =
-	| { readonly strategy: "length_prefix"; readonly bytes: 1 | 2 | 4 | 8; readonly endian: "big" | "little" }
+	| {
+			readonly strategy: "length_prefix";
+			readonly bytes: 1 | 2 | 4 | 8;
+			readonly endian: "big" | "little";
+	  }
 	| { readonly strategy: "delimiter"; readonly delimiter: string }
 	| { readonly strategy: "fixed_length"; readonly length: number }
 	| { readonly strategy: "stream"; readonly maxResponseSize: number };

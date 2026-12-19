@@ -15,16 +15,16 @@ import { CliClient } from "../../src/protocols/cli.js";
 // child's environment sets.
 
 const PAYLOADS = [
-	"\"; touch \"$SENTINEL\"; \"",
+	'"; touch "$SENTINEL"; "',
 	"'; touch \"$SENTINEL\"; '",
-	"$(touch \"$SENTINEL\")",
-	"`touch \"$SENTINEL\"`",
-	"a && touch \"$SENTINEL\"",
-	"a | touch \"$SENTINEL\"",
-	"a; touch \"$SENTINEL\"",
-	"a\ntouch \"$SENTINEL\"",
-	"a\r\ntouch \"$SENTINEL\"",
-	"\\\"; touch \"$SENTINEL\"; \\\"",
+	'$(touch "$SENTINEL")',
+	'`touch "$SENTINEL"`',
+	'a && touch "$SENTINEL"',
+	'a | touch "$SENTINEL"',
+	'a; touch "$SENTINEL"',
+	'a\ntouch "$SENTINEL"',
+	'a\r\ntouch "$SENTINEL"',
+	'\\"; touch "$SENTINEL"; \\"',
 	"${SENTINEL}",
 	"$SENTINEL",
 	"*",
@@ -40,16 +40,28 @@ const PAYLOADS = [
 	"!!",
 	"$((1+1))",
 	"#comment",
-	"} 2>&1); touch \"$SENTINEL\"; x=$({",
+	'} 2>&1); touch "$SENTINEL"; x=$({',
 ];
 
 const CONTEXTS = [
-	{ name: "bare", command: "printf '%s' UTCP_ARG_value_UTCP_END", wrap: (value: string): string => value },
-	{ name: "double-quoted", command: "printf '%s' \"<UTCP_ARG_value_UTCP_END>\"", wrap: (value: string): string => `<${value}>` },
-	{ name: "single-quoted", command: "printf '%s' '<UTCP_ARG_value_UTCP_END>'", wrap: (value: string): string => `<${value}>` },
+	{
+		name: "bare",
+		command: "printf '%s' UTCP_ARG_value_UTCP_END",
+		wrap: (value: string): string => value,
+	},
+	{
+		name: "double-quoted",
+		command: "printf '%s' \"<UTCP_ARG_value_UTCP_END>\"",
+		wrap: (value: string): string => `<${value}>`,
+	},
+	{
+		name: "single-quoted",
+		command: "printf '%s' '<UTCP_ARG_value_UTCP_END>'",
+		wrap: (value: string): string => `<${value}>`,
+	},
 	{
 		name: "double-quoted after an escaped quote",
-		command: "printf '%s' \"\\\"UTCP_ARG_value_UTCP_END\\\"\"",
+		command: 'printf \'%s\' "\\"UTCP_ARG_value_UTCP_END\\""',
 		wrap: (value: string): string => `"${value}"`,
 	},
 	{
@@ -78,7 +90,11 @@ if (process.platform !== "win32") {
 			await rm(dir, { recursive: true, force: true });
 		});
 
-		const client = new CliClient({ variables: {}, environment: process.env, maxResponseBytes: 65_536 });
+		const client = new CliClient({
+			variables: {},
+			environment: process.env,
+			maxResponseBytes: 65_536,
+		});
 
 		for (const context of CONTEXTS) {
 			for (const payload of PAYLOADS) {
@@ -88,7 +104,12 @@ if (process.platform !== "win32") {
 						envVars: { SENTINEL: sentinel },
 						dataFormat: "text",
 					};
-					const call: ToolCall<"cli", string> = { protocol: "cli", tool: "echo", template, args: { value: payload } };
+					const call: ToolCall<"cli", string> = {
+						protocol: "cli",
+						tool: "echo",
+						template,
+						args: { value: payload },
+					};
 					const output = await client.call(call);
 					// The client trims the output, as the reference does.
 					assert.equal(output, context.wrap(payload).trim());

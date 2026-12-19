@@ -6,34 +6,34 @@
 export type paths = Record<string, never>;
 export type webhooks = Record<string, never>;
 export interface components {
-    schemas: {
-        readonly GetForecastArgs: {
-            readonly city: string;
-            readonly days?: number;
-        };
-        readonly GetForecastResult__day: {
-            readonly date: string;
-            readonly high: number;
-            readonly low: number;
-        };
-        readonly GetForecastResult: {
-            readonly city: string;
-            readonly days: readonly components["schemas"]["GetForecastResult__day"][];
-        };
-        readonly WatchAlertsArgs: {
-            readonly region?: string;
-        };
-        readonly WatchAlertsResult: {
-            /** @enum {string} */
-            readonly level: "advisory" | "watch" | "warning";
-            readonly text: string;
-        };
-    };
-    responses: never;
-    parameters: never;
-    requestBodies: never;
-    headers: never;
-    pathItems: never;
+	schemas: {
+		readonly GetForecastArgs: {
+			readonly city: string;
+			readonly days?: number;
+		};
+		readonly GetForecastResult__day: {
+			readonly date: string;
+			readonly high: number;
+			readonly low: number;
+		};
+		readonly GetForecastResult: {
+			readonly city: string;
+			readonly days: readonly components["schemas"]["GetForecastResult__day"][];
+		};
+		readonly WatchAlertsArgs: {
+			readonly region?: string;
+		};
+		readonly WatchAlertsResult: {
+			/** @enum {string} */
+			readonly level: "advisory" | "watch" | "warning";
+			readonly text: string;
+		};
+	};
+	responses: never;
+	parameters: never;
+	requestBodies: never;
+	headers: never;
+	pathItems: never;
 }
 export type $defs = Record<string, never>;
 export type operations = Record<string, never>;

@@ -1,18 +1,18 @@
 import {
 	buildClientSchema,
+	type GraphQLField,
+	type GraphQLInputType,
+	type GraphQLObjectType,
+	type GraphQLOutputType,
 	getIntrospectionQuery,
 	getNamedType,
+	type IntrospectionQuery,
 	isEnumType,
 	isInputObjectType,
 	isListType,
 	isNonNullType,
 	isScalarType,
 	isUnionType,
-	type GraphQLField,
-	type GraphQLInputType,
-	type GraphQLObjectType,
-	type GraphQLOutputType,
-	type IntrospectionQuery,
 } from "graphql";
 
 import type { Auth, GraphqlTemplate } from "../../src/call.js";
@@ -30,8 +30,13 @@ export const INTROSPECTION = getIntrospectionQuery({ descriptions: true });
 /** The tools a schema offers, from an introspection result's `data`. */
 export function toolsFromSchema(
 	data: unknown,
-	source: { readonly url: string; readonly headers: Readonly<Record<string, string>>; readonly headerFields: readonly string[]; readonly auth?: Auth },
-	depth: number
+	source: {
+		readonly url: string;
+		readonly headers: Readonly<Record<string, string>>;
+		readonly headerFields: readonly string[];
+		readonly auth?: Auth;
+	},
+	depth: number,
 ): ManualTool<"graphql">[] {
 	const schema = buildClientSchema(data as IntrospectionQuery);
 	const tools: ManualTool<"graphql">[] = [];
@@ -55,7 +60,7 @@ function toolFor(
 	operation: "query" | "mutation" | "subscription",
 	field: GraphQLField<unknown, unknown>,
 	source: Parameters<typeof toolsFromSchema>[1],
-	depth: number
+	depth: number,
 ): ManualTool<"graphql"> {
 	const skipped: string[] = [];
 	const selection = select(field.type, depth, [], skipped);
@@ -87,7 +92,12 @@ function toolFor(
 		name: field.name,
 		description: field.description ?? "",
 		tags: [operation],
-		inputs: { type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false },
+		inputs: {
+			type: "object",
+			properties,
+			...(required.length > 0 ? { required } : {}),
+			additionalProperties: false,
+		},
 		outputs: {
 			type: "object",
 			properties: { [field.name]: outputSchema(field.type, depth) },
@@ -95,12 +105,20 @@ function toolFor(
 		},
 		protocol: "graphql",
 		template,
-		notes: skipped.length > 0 ? [`Fields that need arguments are not selected: ${skipped.join(", ")}.`] : [],
+		notes:
+			skipped.length > 0
+				? [`Fields that need arguments are not selected: ${skipped.join(", ")}.`]
+				: [],
 	};
 }
 
 /** The selection set for `type`, to `depth` levels of objects, or "" for a scalar. */
-function select(type: GraphQLOutputType, depth: number, path: readonly string[], skipped: string[]): string {
+function select(
+	type: GraphQLOutputType,
+	depth: number,
+	path: readonly string[],
+	skipped: string[],
+): string {
 	const named = getNamedType(type);
 	if (isScalarType(named) || isEnumType(named)) {
 		return "";
@@ -119,7 +137,9 @@ function select(type: GraphQLOutputType, depth: number, path: readonly string[],
 		if (isScalarType(inner) || isEnumType(inner)) {
 			fields.push(field.name);
 		} else if (depth > 1) {
-			fields.push(`${field.name}${select(field.type, depth - 1, [...path, field.name], skipped)}`);
+			fields.push(
+				`${field.name}${select(field.type, depth - 1, [...path, field.name], skipped)}`,
+			);
 		}
 	}
 	return ` { ${fields.length > 0 ? fields.join(" ") : "__typename"} }`;
@@ -140,10 +160,14 @@ function inputSchema(type: GraphQLInputType, seen: ReadonlySet<string>): Schema 
 		} else {
 			const next = new Set([...seen, inner.name]);
 			const fields = Object.values(inner.getFields());
-			const required = fields.filter((field) => isNonNullType(field.type) && field.defaultValue === undefined).map((field) => field.name);
+			const required = fields
+				.filter((field) => isNonNullType(field.type) && field.defaultValue === undefined)
+				.map((field) => field.name);
 			schema = {
 				type: "object",
-				properties: Object.fromEntries(fields.map((field) => [field.name, inputSchema(field.type, next)])),
+				properties: Object.fromEntries(
+					fields.map((field) => [field.name, inputSchema(field.type, next)]),
+				),
 				...(required.length > 0 ? { required } : {}),
 				additionalProperties: false,
 			};
@@ -166,12 +190,18 @@ function outputSchema(type: GraphQLOutputType, depth: number): Schema {
 	} else if (isScalarType(inner)) {
 		schema = scalarSchema(inner.name);
 	} else if (isUnionType(inner)) {
-		schema = { type: "object", properties: { __typename: { type: "string" } }, required: ["__typename"] };
+		schema = {
+			type: "object",
+			properties: { __typename: { type: "string" } },
+			required: ["__typename"],
+		};
 	} else {
 		const object = inner as GraphQLObjectType;
 		const properties: Record<string, Schema> = {};
 		for (const field of Object.values(object.getFields())) {
-			if (field.args.some((arg) => isNonNullType(arg.type) && arg.defaultValue === undefined)) {
+			if (
+				field.args.some((arg) => isNonNullType(arg.type) && arg.defaultValue === undefined)
+			) {
 				continue;
 			}
 			const named = getNamedType(field.type);
@@ -184,7 +214,11 @@ function outputSchema(type: GraphQLOutputType, depth: number): Schema {
 		schema =
 			Object.keys(properties).length > 0
 				? { type: "object", properties, required: Object.keys(properties) }
-				: { type: "object", properties: { __typename: { type: "string" } }, required: ["__typename"] };
+				: {
+						type: "object",
+						properties: { __typename: { type: "string" } },
+						required: ["__typename"],
+					};
 	}
 	return nullable ? { anyOf: [schema, { type: "null" }] } : schema;
 }
@@ -192,17 +226,17 @@ function outputSchema(type: GraphQLOutputType, depth: number): Schema {
 /** JSON Schema for a scalar: the five built in, and anything else as unknown. */
 function scalarSchema(name: string): Schema {
 	switch (name) {
-	case "String":
-	case "ID":
-		return { type: "string" };
-	case "Int":
-		return { type: "integer" };
-	case "Float":
-		return { type: "number" };
-	case "Boolean":
-		return { type: "boolean" };
-	default:
-		return {};
+		case "String":
+		case "ID":
+			return { type: "string" };
+		case "Int":
+			return { type: "integer" };
+		case "Float":
+			return { type: "number" };
+		case "Boolean":
+			return { type: "boolean" };
+		default:
+			return {};
 	}
 }
 

@@ -4,15 +4,17 @@ import { existsSync } from "node:fs";
 import { base64Bytes } from "../auth.js";
 import type { CallOptions, ToolCall } from "../call.js";
 import { decodeData } from "../decode.js";
+import { DEFAULT_INHERITED, lookupEnv } from "../environment.js";
 import { RoveError } from "../errors.js";
-import { checkLimit, tooLarge, utf8, type ResponseLimit } from "../limit.js";
+import { checkLimit, type ResponseLimit, tooLarge, utf8 } from "../limit.js";
 import { concat } from "../payload.js";
 import { buildScript, type Shell } from "../script.js";
-import { DEFAULT_INHERITED, lookupEnv } from "../environment.js";
-import { Session, type ClientOptions } from "../session.js";
+import { type ClientOptions, Session } from "../session.js";
 
 /** Options for a {@link CliClient}. `maxResponseBytes` bounds the command's output. */
-export interface CliClientOptions<TVariables extends string> extends Omit<ClientOptions<TVariables>, "transport" | "now">, ResponseLimit {
+export interface CliClientOptions<TVariables extends string>
+	extends Omit<ClientOptions<TVariables>, "transport" | "now">,
+		ResponseLimit {
 	/**
 	 * The environment commands may inherit from: usually `process.env`, or
 	 * `{}` to give them nothing. Required, because whether a tool's commands
@@ -38,9 +40,12 @@ export class CliClient<TVariables extends string = never> {
 		this.#session = new Session(options, options?.maxResponseBytes);
 		this.#limit = checkLimit(options);
 		if (typeof options.environment !== "object" || options.environment === null) {
-			throw new RoveError("environment is required: pass process.env to inherit from it, or {} to inherit nothing", {
-				code: "unsupported_value",
-			});
+			throw new RoveError(
+				"environment is required: pass process.env to inherit from it, or {} to inherit nothing",
+				{
+					code: "unsupported_value",
+				},
+			);
 		}
 		this.#environment = options.environment;
 	}
@@ -61,13 +66,17 @@ export class CliClient<TVariables extends string = never> {
 	 * start or is killed, `decode_failed`, `unsupported_value`. An abort
 	 * kills the process and rejects with the signal's reason.
 	 */
-	async call<TResult = string>(call: ToolCall<"cli", TResult, TVariables>, options: CallOptions = {}): Promise<TResult> {
+	async call<TResult = string>(
+		call: ToolCall<"cli", TResult, TVariables>,
+		options: CallOptions = {},
+	): Promise<TResult> {
 		const template = this.#session.resolve(call, ["cli"]);
 		const windows = process.platform === "win32";
 		const shell: Shell = windows ? "powershell" : "bash";
 		const script = buildScript(template.commands, call.args, shell, nonce(), call.tool);
 
-		const inherited = template.inheritEnvVars ?? DEFAULT_INHERITED[windows ? "windows" : "unix"];
+		const inherited =
+			template.inheritEnvVars ?? DEFAULT_INHERITED[windows ? "windows" : "unix"];
 		const env: Record<string, string> = {};
 		for (const name of inherited) {
 			const value = lookupEnv(this.#environment, name, windows);
@@ -79,13 +88,28 @@ export class CliClient<TVariables extends string = never> {
 
 		const [command, args] = windows
 			? [
-				"powershell.exe",
-				["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", utf16Base64(script.source)],
-			]
+					"powershell.exe",
+					[
+						"-NoProfile",
+						"-NonInteractive",
+						"-ExecutionPolicy",
+						"Bypass",
+						"-EncodedCommand",
+						utf16Base64(script.source),
+					],
+				]
 			: [existsSync("/bin/bash") ? "/bin/bash" : "bash", ["-c", script.source]];
 
 		options.signal?.throwIfAborted();
-		const { stdout, transcript, code } = await run(command, args, env, template.workingDir, this.#limit, call.tool, options.signal);
+		const { stdout, transcript, code } = await run(
+			command,
+			args,
+			env,
+			template.workingDir,
+			this.#limit,
+			call.tool,
+			options.signal,
+		);
 
 		if (code !== 0) {
 			throw new RoveError(`tool ${call.tool} exited with status ${code}`, {
@@ -102,7 +126,9 @@ export class CliClient<TVariables extends string = never> {
 
 /** Sixteen hex digits from the platform's random source. */
 function nonce(): string {
-	return [...crypto.getRandomValues(new Uint8Array(8))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+	return [...crypto.getRandomValues(new Uint8Array(8))]
+		.map((byte) => byte.toString(16).padStart(2, "0"))
+		.join("");
 }
 
 /** What `-EncodedCommand` wants: base64 of the UTF-16LE text. */
@@ -123,20 +149,29 @@ function run(
 	cwd: string | undefined,
 	limit: number,
 	tool: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): Promise<{ stdout: Uint8Array; transcript: Uint8Array; code: number }> {
 	return new Promise((resolve, reject) => {
 		// Its own process group on Unix, so a kill reaches what the script
 		// started, not only the shell: a `yes` left behind would hold the
 		// pipe open and the call would never finish.
 		const windows = process.platform === "win32";
-		const child = spawn(command, args, { env, cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: !windows });
+		const child = spawn(command, args, {
+			env,
+			cwd,
+			stdio: ["ignore", "pipe", "pipe"],
+			windowsHide: true,
+			detached: !windows,
+		});
 		const killTree = (): void => {
 			if (child.pid === undefined || child.exitCode !== null) {
 				return;
 			}
 			if (windows) {
-				spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+				spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+					stdio: "ignore",
+					windowsHide: true,
+				});
 			} else {
 				try {
 					process.kill(-child.pid, "SIGKILL");
@@ -190,12 +225,27 @@ function run(
 			record(chunk);
 		});
 		child.on("error", (cause) => {
-			settle(() => reject(new RoveError(`could not start ${command}`, { code: "transport_failed", tool, target: command, cause })));
+			settle(() =>
+				reject(
+					new RoveError(`could not start ${command}`, {
+						code: "transport_failed",
+						tool,
+						target: command,
+						cause,
+					}),
+				),
+			);
 		});
 		child.on("close", (code, killedBy) => {
 			if (code === null) {
 				settle(() =>
-					reject(new RoveError(`${command} was killed by ${killedBy ?? "a signal"}`, { code: "transport_failed", tool, target: command }))
+					reject(
+						new RoveError(`${command} was killed by ${killedBy ?? "a signal"}`, {
+							code: "transport_failed",
+							tool,
+							target: command,
+						}),
+					),
 				);
 				return;
 			}

@@ -1,18 +1,20 @@
 import type { Transport } from "../auth.js";
 import type { CallOptions, McpServer, McpTemplate, OAuth2Auth, ToolCall } from "../call.js";
 import { decodeData } from "../decode.js";
+import { DEFAULT_INHERITED, lookupEnv } from "../environment.js";
 import { RoveError } from "../errors.js";
-import { checkLimit, readLimited, utf8, type ResponseLimit } from "../limit.js";
+import { checkLimit, type ResponseLimit, readLimited, utf8 } from "../limit.js";
 import { readLines } from "../lines.js";
-import { McpSession, serverKey, type McpTransport } from "../mcp.js";
+import { McpSession, type McpTransport, serverKey } from "../mcp.js";
 import { mediaType, send } from "../request.js";
 import { HTTP_SCHEMES, secureUrl } from "../secure.js";
-import { Session, type ClientOptions } from "../session.js";
+import { type ClientOptions, Session } from "../session.js";
 import { readEvents } from "../sse.js";
-import { DEFAULT_INHERITED, lookupEnv } from "../environment.js";
 
 /** Options for an {@link McpClient}. `maxResponseBytes` bounds each message from a server. */
-export interface McpClientOptions<TVariables extends string> extends ClientOptions<TVariables>, ResponseLimit {
+export interface McpClientOptions<TVariables extends string>
+	extends ClientOptions<TVariables>,
+		ResponseLimit {
 	/**
 	 * The environment stdio servers may inherit from, as for the `cli`
 	 * client: usually `process.env`, or `{}`. Only the spec's default list
@@ -45,9 +47,12 @@ export class McpClient<TVariables extends string = never> {
 		this.#session = new Session(options, options?.maxResponseBytes);
 		this.#limit = checkLimit(options);
 		if (typeof options.environment !== "object" || options.environment === null) {
-			throw new RoveError("environment is required: pass process.env for stdio servers to inherit from, or {}", {
-				code: "unsupported_value",
-			});
+			throw new RoveError(
+				"environment is required: pass process.env for stdio servers to inherit from, or {}",
+				{
+					code: "unsupported_value",
+				},
+			);
 		}
 		this.#environment = options.environment;
 	}
@@ -69,17 +74,30 @@ export class McpClient<TVariables extends string = never> {
 	 * errors for HTTP servers. An abort sends `notifications/cancelled` and
 	 * rejects with the signal's reason.
 	 */
-	async call<TResult>(call: ToolCall<"mcp", TResult, TVariables>, options: CallOptions = {}): Promise<TResult> {
+	async call<TResult>(
+		call: ToolCall<"mcp", TResult, TVariables>,
+		options: CallOptions = {},
+	): Promise<TResult> {
 		const template = this.#session.resolve(call, ["mcp"]);
 		const session = await this.#open(template, call.tool, options.signal);
 
 		if (template.resourceUri !== undefined) {
-			const result = (await session.request("resources/read", { uri: template.resourceUri }, options.signal)) as { contents?: unknown };
+			const result = (await session.request(
+				"resources/read",
+				{ uri: template.resourceUri },
+				options.signal,
+			)) as { contents?: unknown };
 			return result.contents as TResult;
 		}
 
-		const args = Object.fromEntries(Object.entries(call.args).filter(([, value]) => value !== undefined));
-		const result = (await session.request("tools/call", { name: template.toolName, arguments: args }, options.signal)) as {
+		const args = Object.fromEntries(
+			Object.entries(call.args).filter(([, value]) => value !== undefined),
+		);
+		const result = (await session.request(
+			"tools/call",
+			{ name: template.toolName, arguments: args },
+			options.signal,
+		)) as {
 			content?: unknown;
 			structuredContent?: unknown;
 			isError?: unknown;
@@ -87,11 +105,21 @@ export class McpClient<TVariables extends string = never> {
 		const target = template.serverName;
 
 		if (result.isError === true) {
-			throw new RoveError(`tool ${call.tool} reported an error`, { code: "status", tool: call.tool, target, body: textOf(result.content) });
+			throw new RoveError(`tool ${call.tool} reported an error`, {
+				code: "status",
+				tool: call.tool,
+				target,
+				body: textOf(result.content),
+			});
 		}
 		if (result.structuredContent !== undefined) {
 			const structured = result.structuredContent;
-			if (template.unwrapResult && typeof structured === "object" && structured !== null && "result" in structured) {
+			if (
+				template.unwrapResult &&
+				typeof structured === "object" &&
+				structured !== null &&
+				"result" in structured
+			) {
 				return (structured as { result: unknown }).result as TResult;
 			}
 			return structured as TResult;
@@ -110,12 +138,18 @@ export class McpClient<TVariables extends string = never> {
 	 * Lists every tool a server offers, following `nextCursor` to the end.
 	 * Used by the generator to discover a manual.
 	 */
-	async listTools(template: McpTemplate, signal?: AbortSignal): Promise<readonly Record<string, unknown>[]> {
+	async listTools(
+		template: McpTemplate,
+		signal?: AbortSignal,
+	): Promise<readonly Record<string, unknown>[]> {
 		return this.#list(template, "tools/list", "tools", signal);
 	}
 
 	/** Lists every resource a server offers, following `nextCursor` to the end. */
-	async listResources(template: McpTemplate, signal?: AbortSignal): Promise<readonly Record<string, unknown>[]> {
+	async listResources(
+		template: McpTemplate,
+		signal?: AbortSignal,
+	): Promise<readonly Record<string, unknown>[]> {
 		return this.#list(template, "resources/list", "resources", signal);
 	}
 
@@ -123,29 +157,50 @@ export class McpClient<TVariables extends string = never> {
 	async close(): Promise<void> {
 		const sessions = [...this.#sessions.values()];
 		this.#sessions.clear();
-		await Promise.all(sessions.map(async (pending) => (await pending.catch(() => undefined))?.close()));
+		await Promise.all(
+			sessions.map(async (pending) => (await pending.catch(() => undefined))?.close()),
+		);
 	}
 
-	async #list(template: McpTemplate, method: string, key: string, signal: AbortSignal | undefined): Promise<Record<string, unknown>[]> {
+	async #list(
+		template: McpTemplate,
+		method: string,
+		key: string,
+		signal: AbortSignal | undefined,
+	): Promise<Record<string, unknown>[]> {
 		const session = await this.#open(template, template.serverName, signal);
 		const items: Record<string, unknown>[] = [];
 		let cursor: string | undefined;
 		do {
-			const page = (await session.request(method, cursor === undefined ? {} : { cursor }, signal)) as Record<string, unknown>;
+			const page = (await session.request(
+				method,
+				cursor === undefined ? {} : { cursor },
+				signal,
+			)) as Record<string, unknown>;
 			const list = page[key];
 			if (!Array.isArray(list)) {
-				throw new RoveError(`the MCP server ${template.serverName} answered ${method} without ${key}`, {
-					code: "protocol_error",
-					target: template.serverName,
-				});
+				throw new RoveError(
+					`the MCP server ${template.serverName} answered ${method} without ${key}`,
+					{
+						code: "protocol_error",
+						target: template.serverName,
+					},
+				);
 			}
 			items.push(...(list as Record<string, unknown>[]));
-			cursor = typeof page.nextCursor === "string" && page.nextCursor.length > 0 ? page.nextCursor : undefined;
+			cursor =
+				typeof page.nextCursor === "string" && page.nextCursor.length > 0
+					? page.nextCursor
+					: undefined;
 		} while (cursor !== undefined);
 		return items;
 	}
 
-	async #open(template: McpTemplate, tool: string, signal: AbortSignal | undefined): Promise<McpSession> {
+	async #open(
+		template: McpTemplate,
+		tool: string,
+		signal: AbortSignal | undefined,
+	): Promise<McpSession> {
 		const key = serverKey(template.serverName, template.server, template.auth);
 		const existing = this.#sessions.get(key);
 		if (existing !== undefined) {
@@ -159,8 +214,20 @@ export class McpClient<TVariables extends string = never> {
 		const opening = (async (): Promise<McpSession> => {
 			const transport =
 				template.server.transport === "stdio"
-					? await stdioTransport(template.server, this.#environment, this.#limit, tool, template.serverName)
-					: httpTransport(template.server, template.auth, this.#session, this.#limit, tool);
+					? await stdioTransport(
+							template.server,
+							this.#environment,
+							this.#limit,
+							tool,
+							template.serverName,
+						)
+					: httpTransport(
+							template.server,
+							template.auth,
+							this.#session,
+							this.#limit,
+							tool,
+						);
 			return McpSession.open(transport, template.serverName, tool, CLIENT_VERSION, signal);
 		})();
 		this.#sessions.set(key, opening);
@@ -179,16 +246,32 @@ function textOf(content: unknown): string {
 		return JSON.stringify(content);
 	}
 	return content
-		.map((item: { type?: unknown; text?: unknown }) => (item.type === "text" && typeof item.text === "string" ? item.text : JSON.stringify(item)))
+		.map((item: { type?: unknown; text?: unknown }) =>
+			item.type === "text" && typeof item.text === "string"
+				? item.text
+				: JSON.stringify(item),
+		)
 		.join("\n");
 }
 
-function parseMessage(text: string, tool: string, target: string): Record<string, unknown> | undefined {
+function parseMessage(
+	text: string,
+	tool: string,
+	target: string,
+): Record<string, unknown> | undefined {
 	try {
 		const value = JSON.parse(text) as unknown;
-		return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+		return typeof value === "object" && value !== null && !Array.isArray(value)
+			? (value as Record<string, unknown>)
+			: undefined;
 	} catch (cause) {
-		throw new RoveError(`the MCP server ${target} sent a message that is not JSON`, { code: "protocol_error", tool, target, body: text, cause });
+		throw new RoveError(`the MCP server ${target} sent a message that is not JSON`, {
+			code: "protocol_error",
+			tool,
+			target,
+			body: text,
+			cause,
+		});
 	}
 }
 
@@ -197,7 +280,7 @@ async function stdioTransport(
 	environment: Readonly<Record<string, string | undefined>>,
 	limit: number,
 	tool: string,
-	target: string
+	target: string,
 ): Promise<McpTransport> {
 	// Loaded here so the subpath imports no `node:` module until a stdio
 	// server is used; an HTTP-only consumer can run it in a browser.
@@ -233,14 +316,28 @@ async function stdioTransport(
 		send: (message) =>
 			new Promise((resolve, reject) => {
 				if (!child.stdin.writable) {
-					reject(new RoveError(`the MCP server ${target} is not running`, { code: "transport_failed", tool, target, body: stderr }));
+					reject(
+						new RoveError(`the MCP server ${target} is not running`, {
+							code: "transport_failed",
+							tool,
+							target,
+							body: stderr,
+						}),
+					);
 					return;
 				}
 				child.stdin.write(`${JSON.stringify(message)}\n`, (error) => {
 					if (error === null || error === undefined) {
 						resolve();
 					} else {
-						reject(new RoveError(`could not write to the MCP server ${target}`, { code: "transport_failed", tool, target, cause: error }));
+						reject(
+							new RoveError(`could not write to the MCP server ${target}`, {
+								code: "transport_failed",
+								tool,
+								target,
+								cause: error,
+							}),
+						);
 					}
 				});
 			}),
@@ -250,7 +347,10 @@ async function stdioTransport(
 				const exited = new Promise((resolve) => child.once("close", resolve));
 				try {
 					if (windows) {
-						spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+						spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+							stdio: "ignore",
+							windowsHide: true,
+						});
 					} else {
 						process.kill(-child.pid, "SIGTERM");
 					}
@@ -265,19 +365,29 @@ async function stdioTransport(
 	const started = new Promise<void>((resolve, reject) => {
 		child.once("spawn", () => resolve());
 		child.once("error", (cause) =>
-			reject(new RoveError(`could not start the MCP server ${target}`, { code: "transport_failed", tool, target, cause }))
+			reject(
+				new RoveError(`could not start the MCP server ${target}`, {
+					code: "transport_failed",
+					tool,
+					target,
+					cause,
+				}),
+			),
 		);
 	});
 
 	child.on("close", (code) => {
 		transport.onClose?.(
-			new RoveError(`the MCP server ${target} exited${code === null ? "" : ` with status ${code}`}`, {
-				code: "transport_failed",
-				tool,
-				target,
-				body: stderr,
-				...(code === null ? {} : { status: code }),
-			})
+			new RoveError(
+				`the MCP server ${target} exited${code === null ? "" : ` with status ${code}`}`,
+				{
+					code: "transport_failed",
+					tool,
+					target,
+					body: stderr,
+					...(code === null ? {} : { status: code }),
+				},
+			),
 		);
 	});
 
@@ -285,7 +395,9 @@ async function stdioTransport(
 
 	const stdout = new ReadableStream<Uint8Array>({
 		start(controller) {
-			child.stdout.on("data", (chunk: Uint8Array) => controller.enqueue(new Uint8Array(chunk)));
+			child.stdout.on("data", (chunk: Uint8Array) =>
+				controller.enqueue(new Uint8Array(chunk)),
+			);
 			child.stdout.on("end", () => controller.close());
 			child.stdout.on("error", (error) => controller.error(error));
 		},
@@ -312,7 +424,7 @@ function httpTransport(
 	auth: OAuth2Auth | undefined,
 	session: Session,
 	limit: number,
-	tool: string
+	tool: string,
 ): McpTransport {
 	const url = secureUrl(server.url, HTTP_SCHEMES, tool);
 	const target = url.toString();
@@ -331,7 +443,10 @@ function httpTransport(
 			headers.set("mcp-protocol-version", protocolVersion);
 		}
 		if (auth !== undefined) {
-			headers.set("authorization", `Bearer ${await session.tokens.token(auth, tool, signal)}`);
+			headers.set(
+				"authorization",
+				`Bearer ${await session.tokens.token(auth, tool, signal)}`,
+			);
 		}
 		return headers;
 	};
@@ -341,26 +456,37 @@ function httpTransport(
 		onClose: undefined,
 		send: async (message, signal) => {
 			const response = await send(
-				{ url, method: "POST", headers: await headersFor(signal), body: JSON.stringify(message) },
+				{
+					url,
+					method: "POST",
+					headers: await headersFor(signal),
+					body: JSON.stringify(message),
+				},
 				fetchVia,
 				"same-origin",
 				tool,
-				signal
+				signal,
 			);
 
 			if (response.status === 404 && sessionId !== undefined) {
 				await response.body?.cancel();
-				const expired = new RoveError(`the MCP server ${target} no longer knows this session; the next call opens a new one`, {
-					code: "transport_failed",
-					tool,
-					target,
-					status: 404,
-				});
+				const expired = new RoveError(
+					`the MCP server ${target} no longer knows this session; the next call opens a new one`,
+					{
+						code: "transport_failed",
+						tool,
+						target,
+						status: 404,
+					},
+				);
 				transport.onClose?.(expired);
 				throw expired;
 			}
 			if (!response.ok) {
-				const body = await readLimited(response, limit, tool, target, signal).then(utf8, () => undefined);
+				const body = await readLimited(response, limit, tool, target, signal).then(
+					utf8,
+					() => undefined,
+				);
 				throw new RoveError(`the MCP server ${target} answered HTTP ${response.status}`, {
 					code: "status",
 					tool,
@@ -401,7 +527,11 @@ function httpTransport(
 				return;
 			}
 			await response.body.cancel();
-			throw new RoveError(`the MCP server ${target} answered ${JSON.stringify(media)}`, { code: "protocol_error", tool, target });
+			throw new RoveError(`the MCP server ${target} answered ${JSON.stringify(media)}`, {
+				code: "protocol_error",
+				tool,
+				target,
+			});
 		},
 		close: async () => {
 			if (sessionId === undefined) {

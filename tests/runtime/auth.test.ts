@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import { applyAuth, base64, TokenSource } from "../../src/auth.js";
 import type { OAuth2Auth } from "../../src/call.js";
 import { RoveError } from "../../src/errors.js";
-import { isLoopback, secureUrl, HTTP_SCHEMES, WS_SCHEMES } from "../../src/secure.js";
+import { HTTP_SCHEMES, isLoopback, secureUrl, WS_SCHEMES } from "../../src/secure.js";
 import { clock, gate, json, scripted } from "./transport.js";
 
 const oauth: OAuth2Auth = {
@@ -15,7 +15,11 @@ const oauth: OAuth2Auth = {
 };
 
 function bearer(token: string, expiresIn?: unknown): Response {
-	return json({ access_token: token, token_type: "Bearer", ...(expiresIn === undefined ? {} : { expires_in: expiresIn }) });
+	return json({
+		access_token: token,
+		token_type: "Bearer",
+		...(expiresIn === undefined ? {} : { expires_in: expiresIn }),
+	});
 }
 
 function isCode(code: string): (error: unknown) => boolean {
@@ -24,7 +28,10 @@ function isCode(code: string): (error: unknown) => boolean {
 
 describe("secure URLs", () => {
 	test("https is accepted for any host", () => {
-		assert.equal(secureUrl("https://api.example.com/x", HTTP_SCHEMES, "t").host, "api.example.com");
+		assert.equal(
+			secureUrl("https://api.example.com/x", HTTP_SCHEMES, "t").host,
+			"api.example.com",
+		);
 	});
 
 	for (const host of ["localhost", "127.0.0.1", "127.255.0.9", "[::1]"]) {
@@ -33,55 +40,102 @@ describe("secure URLs", () => {
 		});
 	}
 
-	for (const host of ["example.com", "128.0.0.1", "10.0.0.1", "localhost.example.com", "[::2]", "0.0.0.0"]) {
+	for (const host of [
+		"example.com",
+		"128.0.0.1",
+		"10.0.0.1",
+		"localhost.example.com",
+		"[::2]",
+		"0.0.0.0",
+	]) {
 		test(`plain http is refused for ${host}`, () => {
-			assert.throws(() => secureUrl(`http://${host}/`, HTTP_SCHEMES, "t"), isCode("insecure_url"));
+			assert.throws(
+				() => secureUrl(`http://${host}/`, HTTP_SCHEMES, "t"),
+				isCode("insecure_url"),
+			);
 		});
 	}
 
 	test("a scheme other than the two named is refused even on loopback", () => {
-		assert.throws(() => secureUrl("ftp://localhost/", HTTP_SCHEMES, "t"), isCode("insecure_url"));
-		assert.throws(() => secureUrl("ws://localhost/", HTTP_SCHEMES, "t"), isCode("insecure_url"));
+		assert.throws(
+			() => secureUrl("ftp://localhost/", HTTP_SCHEMES, "t"),
+			isCode("insecure_url"),
+		);
+		assert.throws(
+			() => secureUrl("ws://localhost/", HTTP_SCHEMES, "t"),
+			isCode("insecure_url"),
+		);
 	});
 
 	test("websocket URLs need wss, or ws on loopback", () => {
 		assert.equal(secureUrl("wss://a.example.com", WS_SCHEMES, "t").protocol, "wss:");
 		assert.equal(secureUrl("ws://127.0.0.1:9", WS_SCHEMES, "t").protocol, "ws:");
-		assert.throws(() => secureUrl("ws://a.example.com", WS_SCHEMES, "t"), isCode("insecure_url"));
-		assert.throws(() => secureUrl("https://a.example.com", WS_SCHEMES, "t"), isCode("insecure_url"));
+		assert.throws(
+			() => secureUrl("ws://a.example.com", WS_SCHEMES, "t"),
+			isCode("insecure_url"),
+		);
+		assert.throws(
+			() => secureUrl("https://a.example.com", WS_SCHEMES, "t"),
+			isCode("insecure_url"),
+		);
 	});
 
 	test("text that is not an absolute URL is refused with the text as target", () => {
 		assert.throws(
 			() => secureUrl("/relative", HTTP_SCHEMES, "t"),
-			(error: unknown) => error instanceof RoveError && error.code === "insecure_url" && error.target === "/relative"
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "insecure_url" &&
+				error.target === "/relative",
 		);
 	});
 
 	test("loopback means localhost, 127.0.0.0/8 and ::1 only", () => {
 		assert.deepEqual(
 			["localhost", "127.0.0.1", "[::1]", "127.1", "localhost.", "LOCALHOST"].map(isLoopback),
-			[true, true, true, false, false, false]
+			[true, true, true, false, false, false],
 		);
 	});
 });
 
 describe("static auth", () => {
-	const tokens = new TokenSource({ transport: scripted().transport, now: Date.now, maxResponseBytes: 4096 });
+	const tokens = new TokenSource({
+		transport: scripted().transport,
+		now: Date.now,
+		maxResponseBytes: 4096,
+	});
 
-	function apply(_auth: Parameters<typeof applyAuth>[0], headers: Record<string, string> = {}): { headers: Headers; url: URL } {
+	function apply(
+		_auth: Parameters<typeof applyAuth>[0],
+		headers: Record<string, string> = {},
+	): { headers: Headers; url: URL } {
 		return { headers: new Headers(headers), url: new URL("https://a.example.com/x?k=old") };
 	}
 
 	test("an api key in a header replaces whatever the template set there", async () => {
-		const request = apply({ type: "api_key", key: "k1", name: "X-Api-Key", location: "header" }, { "x-api-key": "old" });
-		await applyAuth({ type: "api_key", key: "k1", name: "X-Api-Key", location: "header" }, request, tokens, "t", undefined);
+		const request = apply(
+			{ type: "api_key", key: "k1", name: "X-Api-Key", location: "header" },
+			{ "x-api-key": "old" },
+		);
+		await applyAuth(
+			{ type: "api_key", key: "k1", name: "X-Api-Key", location: "header" },
+			request,
+			tokens,
+			"t",
+			undefined,
+		);
 		assert.equal(request.headers.get("x-api-key"), "k1");
 	});
 
 	test("an api key in the query replaces an argument of the same name", async () => {
 		const request = apply({ type: "api_key", key: "k 1&x", name: "k", location: "query" });
-		await applyAuth({ type: "api_key", key: "k 1&x", name: "k", location: "query" }, request, tokens, "t", undefined);
+		await applyAuth(
+			{ type: "api_key", key: "k 1&x", name: "k", location: "query" },
+			request,
+			tokens,
+			"t",
+			undefined,
+		);
 		assert.deepEqual(request.url.searchParams.getAll("k"), ["k 1&x"]);
 		assert.equal(request.url.search, "?k=k+1%26x");
 	});
@@ -97,16 +151,25 @@ describe("static auth", () => {
 		assert.equal(existing.headers.get("cookie"), "theme=dark; session=abc");
 	});
 
-	for (const key of ["a;b", "a b", "a,b", "a\"b", "a\\b", "\u00e9"]) {
+	for (const key of ["a;b", "a b", "a,b", 'a"b', "a\\b", "\u00e9"]) {
 		test(`a cookie api key containing ${JSON.stringify(key)} is refused instead of splitting the header`, async () => {
 			const auth = { type: "api_key", key, name: "s", location: "cookie" } as const;
-			await assert.rejects(applyAuth(auth, apply(auth), tokens, "t", undefined), isCode("unsupported_value"));
+			await assert.rejects(
+				applyAuth(auth, apply(auth), tokens, "t", undefined),
+				isCode("unsupported_value"),
+			);
 		});
 	}
 
 	test("basic auth is the base64 of user:password in UTF-8", async () => {
 		const request = apply({ type: "basic", username: "Aladdin", password: "open sesame" });
-		await applyAuth({ type: "basic", username: "Aladdin", password: "open sesame" }, request, tokens, "t", undefined);
+		await applyAuth(
+			{ type: "basic", username: "Aladdin", password: "open sesame" },
+			request,
+			tokens,
+			"t",
+			undefined,
+		);
 		// RFC 7617 section 2's own example.
 		assert.equal(request.headers.get("authorization"), "Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==");
 	});
@@ -135,40 +198,66 @@ describe("OAuth2 token requests", () => {
 
 	test("no scope means no scope parameter", async () => {
 		const { transport, seen } = scripted(bearer("t1", 60));
-		await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(oauth, "t", undefined);
+		await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+			oauth,
+			"t",
+			undefined,
+		);
 		assert.equal(seen[0]?.body, "grant_type=client_credentials");
 	});
 
 	test("an empty scope sends no scope parameter rather than scope=", async () => {
 		const { transport, seen } = scripted(bearer("t1", 60));
-		await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token({ ...oauth, scope: "" }, "t", undefined);
+		await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+			{ ...oauth, scope: "" },
+			"t",
+			undefined,
+		);
 		assert.equal(seen[0]?.body, "grant_type=client_credentials");
 	});
 
 	test("the client id and secret are form-encoded before they are joined, so a colon survives", async () => {
 		const { transport, seen } = scripted(bearer("t1", 60));
-		await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token({ ...oauth, clientId: "a:b", clientSecret: "c d+\u00e9" }, "t", undefined);
+		await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+			{ ...oauth, clientId: "a:b", clientSecret: "c d+\u00e9" },
+			"t",
+			undefined,
+		);
 		assert.equal(seen[0]?.headers["authorization"], `Basic ${base64("a%3Ab:c+d%2B%C3%A9")}`);
 	});
 
 	test("a token URL that is plain http on a public host is refused before anything is sent", async () => {
 		const { transport, seen } = scripted();
 		await assert.rejects(
-			new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token({ ...oauth, tokenUrl: "http://auth.example.com/token" }, "t", undefined),
-			isCode("insecure_url")
+			new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+				{ ...oauth, tokenUrl: "http://auth.example.com/token" },
+				"t",
+				undefined,
+			),
+			isCode("insecure_url"),
 		);
 		assert.equal(seen.length, 0);
 	});
 
 	test("a token URL on loopback may be plain http", async () => {
 		const { transport } = scripted(bearer("t1", 60));
-		assert.equal(await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token({ ...oauth, tokenUrl: "http://127.0.0.1:9/t" }, "t", undefined), "t1");
+		assert.equal(
+			await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+				{ ...oauth, tokenUrl: "http://127.0.0.1:9/t" },
+				"t",
+				undefined,
+			),
+			"t1",
+		);
 	});
 
 	for (const [label, response] of [
 		["a 401", json({ error: "invalid_client" }, { status: 401 })],
 		["a 500", new Response("boom", { status: 500 })],
-		["a redirect", new Response(null, { status: 302, headers: { location: "https://evil.example.com/" } })],
+		[
+			"a redirect",
+			new Response(null, { status: 302, headers: { location: "https://evil.example.com/" } }),
+		],
 		["a body that is not JSON", new Response("<html>", { status: 200 })],
 		["JSON that is not an object", json([1])],
 		["no access_token", json({ token_type: "bearer" })],
@@ -178,36 +267,66 @@ describe("OAuth2 token requests", () => {
 	] as const) {
 		test(`${label} fails as token_request_failed with the status and body`, async () => {
 			const { transport, seen } = scripted(response);
-			await assert.rejects(new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(oauth, "tool_x", undefined), (error: unknown) => {
-				assert.ok(error instanceof RoveError);
-				assert.equal(error.code, "token_request_failed");
-				assert.equal(error.tool, "tool_x");
-				assert.equal(error.status, response.status);
-				assert.equal(error.target, "https://auth.example.com/token");
-				return true;
-			});
+			await assert.rejects(
+				new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+					oauth,
+					"tool_x",
+					undefined,
+				),
+				(error: unknown) => {
+					assert.ok(error instanceof RoveError);
+					assert.equal(error.code, "token_request_failed");
+					assert.equal(error.tool, "tool_x");
+					assert.equal(error.status, response.status);
+					assert.equal(error.target, "https://auth.example.com/token");
+					return true;
+				},
+			);
 			assert.equal(seen.length, 1, "no second attempt with the secret somewhere else");
 		});
 	}
 
 	test("a 401 keeps the token endpoint's body for the caller to read", async () => {
 		const { transport } = scripted(json({ error: "invalid_client" }, { status: 401 }));
-		await assert.rejects(new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(oauth, "t", undefined), (error: unknown) =>
-			error instanceof RoveError && error.body === "{\"error\":\"invalid_client\"}"
+		await assert.rejects(
+			new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+				oauth,
+				"t",
+				undefined,
+			),
+			(error: unknown) =>
+				error instanceof RoveError && error.body === '{"error":"invalid_client"}',
 		);
 	});
 
 	test("a transport failure is token_request_failed with the cause attached", async () => {
 		const cause = new TypeError("fetch failed");
 		const { transport } = scripted(cause);
-		await assert.rejects(new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(oauth, "t", undefined), (error: unknown) =>
-			error instanceof RoveError && error.code === "token_request_failed" && error.cause === cause
+		await assert.rejects(
+			new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+				oauth,
+				"t",
+				undefined,
+			),
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "token_request_failed" &&
+				error.cause === cause,
 		);
 	});
 
 	test("token_type is compared without case", async () => {
-		const { transport } = scripted(json({ access_token: "x", token_type: "BEARER", expires_in: 5 }));
-		assert.equal(await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(oauth, "t", undefined), "x");
+		const { transport } = scripted(
+			json({ access_token: "x", token_type: "BEARER", expires_in: 5 }),
+		);
+		assert.equal(
+			await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+				oauth,
+				"t",
+				undefined,
+			),
+			"x",
+		);
 	});
 });
 
@@ -234,7 +353,7 @@ describe("OAuth2 token cache", () => {
 				time.advance(10_000);
 				return bearer("t1", 60);
 			},
-			bearer("t2", 60)
+			bearer("t2", 60),
 		);
 		const tokens = new TokenSource({ transport, now: time.now, maxResponseBytes: 4096 });
 
@@ -333,7 +452,10 @@ describe("OAuth2 token cache", () => {
 		const answer = gate<Response>();
 		const { transport, seen } = scripted(() => answer.promise);
 		const tokens = new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 });
-		const both = Promise.all([tokens.token(oauth, "a", undefined), tokens.token(oauth, "b", undefined)]);
+		const both = Promise.all([
+			tokens.token(oauth, "a", undefined),
+			tokens.token(oauth, "b", undefined),
+		]);
 		answer.open(bearer("once"));
 		assert.deepEqual(await both, ["once", "once"]);
 		assert.equal(seen.length, 1);
@@ -347,7 +469,9 @@ describe("OAuth2 token cache", () => {
 			{ ...oauth, scope: "read" },
 			{ ...oauth, clientId: "other" },
 		];
-		const { transport, seen } = scripted(...variants.map((_, index) => bearer(`t${index}`, 60)));
+		const { transport, seen } = scripted(
+			...variants.map((_, index) => bearer(`t${index}`, 60)),
+		);
 		const tokens = new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 });
 
 		const got = [];
@@ -368,8 +492,22 @@ describe("OAuth2 token cache", () => {
 
 	test("two token sources never share a token", async () => {
 		const { transport, seen } = scripted(bearer("t1", 60), bearer("t2", 60));
-		assert.equal(await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(oauth, "t", undefined), "t1");
-		assert.equal(await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(oauth, "t", undefined), "t2");
+		assert.equal(
+			await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+				oauth,
+				"t",
+				undefined,
+			),
+			"t1",
+		);
+		assert.equal(
+			await new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+				oauth,
+				"t",
+				undefined,
+			),
+			"t2",
+		);
 		assert.equal(seen.length, 2);
 	});
 });
@@ -378,7 +516,14 @@ describe("OAuth2 cancellation", () => {
 	test("an already-aborted signal rejects with its reason and sends nothing", async () => {
 		const { transport, seen } = scripted();
 		const reason = new Error("caller gave up");
-		await assert.rejects(new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(oauth, "t", AbortSignal.abort(reason)), (error) => error === reason);
+		await assert.rejects(
+			new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 }).token(
+				oauth,
+				"t",
+				AbortSignal.abort(reason),
+			),
+			(error) => error === reason,
+		);
 		assert.equal(seen.length, 0);
 	});
 
@@ -404,8 +549,10 @@ describe("OAuth2 cancellation", () => {
 		const { transport, seen } = scripted(
 			(request) =>
 				new Promise<Response>((_resolve, reject) => {
-					request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
-				})
+					request.signal.addEventListener("abort", () => reject(request.signal.reason), {
+						once: true,
+					});
+				}),
 		);
 		const tokens = new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 });
 		const a = new AbortController();
@@ -427,9 +574,11 @@ describe("OAuth2 cancellation", () => {
 		const { transport, seen } = scripted(
 			(request) =>
 				new Promise<Response>((_resolve, reject) => {
-					request.signal.addEventListener("abort", () => reject(request.signal.reason), { once: true });
+					request.signal.addEventListener("abort", () => reject(request.signal.reason), {
+						once: true,
+					});
 				}),
-			bearer("t2", 60)
+			bearer("t2", 60),
 		);
 		const tokens = new TokenSource({ transport, now: Date.now, maxResponseBytes: 4096 });
 		const controller = new AbortController();

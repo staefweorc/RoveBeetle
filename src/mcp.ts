@@ -14,7 +14,13 @@ import { RoveError } from "./errors.js";
  * are the revisions `@modelcontextprotocol/sdk` 1.32.2 supports, which the
  * conformance tests run against.
  */
-export const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"] as const;
+export const PROTOCOL_VERSIONS = [
+	"2025-11-25",
+	"2025-06-18",
+	"2025-03-26",
+	"2024-11-05",
+	"2024-10-07",
+] as const;
 
 /** One JSON-RPC message, as parsed. */
 type Message = Record<string, unknown>;
@@ -56,9 +62,15 @@ export class McpSession {
 		this.#target = target;
 		this.#tool = tool;
 		transport.onMessage = (message) => this.#receive(message);
-		transport.onClose = (error) => this.#end(
-			error ?? new RoveError(`the MCP server ${target} closed the session`, { code: "transport_failed", tool, target })
-		);
+		transport.onClose = (error) =>
+			this.#end(
+				error ??
+					new RoveError(`the MCP server ${target} closed the session`, {
+						code: "transport_failed",
+						tool,
+						target,
+					}),
+			);
 	}
 
 	/**
@@ -72,7 +84,7 @@ export class McpSession {
 		target: string,
 		tool: string,
 		clientVersion: string,
-		signal: AbortSignal | undefined
+		signal: AbortSignal | undefined,
 	): Promise<McpSession> {
 		const session = new McpSession(transport, target, tool);
 		try {
@@ -83,13 +95,16 @@ export class McpSession {
 					capabilities: {},
 					clientInfo: { name: "rovebeetle", version: clientVersion },
 				},
-				signal
+				signal,
 			)) as { protocolVersion?: unknown };
 			const version = result.protocolVersion;
-			if (typeof version !== "string" || !(PROTOCOL_VERSIONS as readonly string[]).includes(version)) {
+			if (
+				typeof version !== "string" ||
+				!(PROTOCOL_VERSIONS as readonly string[]).includes(version)
+			) {
 				throw new RoveError(
 					`the MCP server ${target} speaks protocol ${JSON.stringify(version)}; this client speaks ${PROTOCOL_VERSIONS.join(", ")}`,
-					{ code: "protocol_error", tool, target }
+					{ code: "protocol_error", tool, target },
 				);
 			}
 			session.protocolVersion = version;
@@ -115,7 +130,11 @@ export class McpSession {
 	 * @throws {RoveError} `status` for a JSON-RPC error (`status` is its code,
 	 * `body` the error as JSON), and the transport's errors.
 	 */
-	async request(method: string, params: Record<string, unknown>, signal: AbortSignal | undefined): Promise<unknown> {
+	async request(
+		method: string,
+		params: Record<string, unknown>,
+		signal: AbortSignal | undefined,
+	): Promise<unknown> {
 		signal?.throwIfAborted();
 		if (this.#closed !== undefined) {
 			throw this.#closed;
@@ -137,7 +156,14 @@ export class McpSession {
 			this.#pending.delete(id);
 			pending.reject(signal?.reason);
 			this.#transport
-				.send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "cancelled by the caller" } }, undefined)
+				.send(
+					{
+						jsonrpc: "2.0",
+						method: "notifications/cancelled",
+						params: { requestId: id, reason: "cancelled by the caller" },
+					},
+					undefined,
+				)
 				.catch(() => undefined);
 		};
 		signal?.addEventListener("abort", onAbort, { once: true });
@@ -154,7 +180,13 @@ export class McpSession {
 	}
 
 	async close(): Promise<void> {
-		this.#end(new RoveError(`the session with ${this.#target} was closed`, { code: "transport_failed", tool: this.#tool, target: this.#target }));
+		this.#end(
+			new RoveError(`the session with ${this.#target} was closed`, {
+				code: "transport_failed",
+				tool: this.#tool,
+				target: this.#target,
+			}),
+		);
 		await this.#transport.close();
 	}
 
@@ -172,7 +204,14 @@ export class McpSession {
 			const reply =
 				method === "ping"
 					? { jsonrpc: "2.0", id, result: {} }
-					: { jsonrpc: "2.0", id, error: { code: -32601, message: `this client does not support ${method}` } };
+					: {
+							jsonrpc: "2.0",
+							id,
+							error: {
+								code: -32601,
+								message: `this client does not support ${method}`,
+							},
+						};
 			this.#transport.send(reply, undefined).catch(() => undefined);
 			return;
 		}
@@ -191,13 +230,16 @@ export class McpSession {
 			const code = typeof error?.code === "number" ? error.code : undefined;
 			const text = typeof error?.message === "string" ? error.message : "an error";
 			pending.reject(
-				new RoveError(`the MCP server ${this.#target} answered ${pending.method} with ${text}`, {
-					code: "status",
-					tool: this.#tool,
-					target: this.#target,
-					body: JSON.stringify(message.error),
-					...(code === undefined ? {} : { status: code }),
-				})
+				new RoveError(
+					`the MCP server ${this.#target} answered ${pending.method} with ${text}`,
+					{
+						code: "status",
+						tool: this.#tool,
+						target: this.#target,
+						body: JSON.stringify(message.error),
+						...(code === undefined ? {} : { status: code }),
+					},
+				),
 			);
 			return;
 		}

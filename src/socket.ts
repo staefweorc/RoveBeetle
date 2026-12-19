@@ -22,7 +22,10 @@ export const globalWebSocket: WebSocketFactory = (url, init) =>
 	Object.keys(init.headers).length === 0
 		? new WebSocket(url, [...init.protocols])
 		: // The init object is a Node and Bun extension the DOM types do not declare.
-		new WebSocket(url, { protocols: [...init.protocols], headers: { ...init.headers } } as unknown as string[]);
+			new WebSocket(url, {
+				protocols: [...init.protocols],
+				headers: { ...init.headers },
+			} as unknown as string[]);
 
 /** One message as it arrived. */
 export type SocketMessage = string | Uint8Array;
@@ -57,7 +60,7 @@ export async function openConnection(
 	init: WebSocketInit,
 	limit: number,
 	tool: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): Promise<Connection> {
 	signal?.throwIfAborted();
 
@@ -65,12 +68,20 @@ export async function openConnection(
 	try {
 		socket = factory(url, init);
 	} catch (cause) {
-		throw new RoveError(`could not open a WebSocket to ${url}`, { code: "transport_failed", tool, target: url, cause });
+		throw new RoveError(`could not open a WebSocket to ${url}`, {
+			code: "transport_failed",
+			tool,
+			target: url,
+			cause,
+		});
 	}
 	socket.binaryType = "arraybuffer";
 
 	const queue: SocketMessage[] = [];
-	const waiting: { resolve: (message: SocketMessage | undefined) => void; reject: (error: unknown) => void }[] = [];
+	const waiting: {
+		resolve: (message: SocketMessage | undefined) => void;
+		reject: (error: unknown) => void;
+	}[] = [];
 	let ended: { error: unknown } | "closed" | undefined;
 
 	const finish = (outcome: { error: unknown } | "closed"): void => {
@@ -97,17 +108,33 @@ export async function openConnection(
 		socket.addEventListener("open", () => resolve(), { once: true });
 		socket.addEventListener(
 			"error",
-			() => reject(new RoveError(`the WebSocket to ${url} failed to open`, { code: "transport_failed", tool, target: url })),
-			{ once: true }
+			() =>
+				reject(
+					new RoveError(`the WebSocket to ${url} failed to open`, {
+						code: "transport_failed",
+						tool,
+						target: url,
+					}),
+				),
+			{ once: true },
 		);
-		socket.addEventListener("close", (event) => {
-			reject(new RoveError(`the WebSocket to ${url} closed before opening (code ${event.code})`, {
-				code: "transport_failed",
-				tool,
-				target: url,
-				status: event.code,
-			}));
-		}, { once: true });
+		socket.addEventListener(
+			"close",
+			(event) => {
+				reject(
+					new RoveError(
+						`the WebSocket to ${url} closed before opening (code ${event.code})`,
+						{
+							code: "transport_failed",
+							tool,
+							target: url,
+							status: event.code,
+						},
+					),
+				);
+			},
+			{ once: true },
+		);
 		signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
 	});
 
@@ -117,14 +144,20 @@ export async function openConnection(
 		}
 		const message: SocketMessage =
 			typeof event.data === "string" ? event.data : new Uint8Array(event.data as ArrayBuffer);
-		const size = typeof message === "string" ? new TextEncoder().encode(message).byteLength : message.byteLength;
+		const size =
+			typeof message === "string"
+				? new TextEncoder().encode(message).byteLength
+				: message.byteLength;
 		if (size > limit) {
 			finish({
-				error: new RoveError(`a message from ${url} is larger than maxResponseBytes (${limit})`, {
-					code: "protocol_error",
-					tool,
-					target: url,
-				}),
+				error: new RoveError(
+					`a message from ${url} is larger than maxResponseBytes (${limit})`,
+					{
+						code: "protocol_error",
+						tool,
+						target: url,
+					},
+				),
 			});
 			socket.close();
 			return;
@@ -143,13 +176,16 @@ export async function openConnection(
 			NORMAL_CLOSE.has(event.code)
 				? "closed"
 				: {
-					error: new RoveError(`the WebSocket to ${url} closed with code ${event.code}${event.reason.length > 0 ? `: ${event.reason}` : ""}`, {
-						code: "transport_failed",
-						tool,
-						target: url,
-						status: event.code,
-					}),
-				}
+						error: new RoveError(
+							`the WebSocket to ${url} closed with code ${event.code}${event.reason.length > 0 ? `: ${event.reason}` : ""}`,
+							{
+								code: "transport_failed",
+								tool,
+								target: url,
+								status: event.code,
+							},
+						),
+					},
 		);
 	});
 

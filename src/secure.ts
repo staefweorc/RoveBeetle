@@ -25,7 +25,7 @@ export function isLoopback(hostname: string): boolean {
 export function secureUrl(
 	text: string,
 	schemes: { readonly secure: string; readonly insecure: string },
-	tool: string | undefined
+	tool: string | undefined,
 ): URL {
 	let url: URL;
 	try {
@@ -40,12 +40,13 @@ export function secureUrl(
 	}
 
 	const allowed =
-		url.protocol === schemes.secure || (url.protocol === schemes.insecure && isLoopback(url.hostname));
+		url.protocol === schemes.secure ||
+		(url.protocol === schemes.insecure && isLoopback(url.hostname));
 
 	if (!allowed) {
 		throw new RoveError(
 			`${url.origin} is not ${schemes.secure.slice(0, -1)}; only loopback hosts may use ${schemes.insecure.slice(0, -1)}`,
-			{ code: "insecure_url", tool, target: url.toString() }
+			{ code: "insecure_url", tool, target: url.toString() },
 		);
 	}
 

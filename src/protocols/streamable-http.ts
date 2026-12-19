@@ -1,9 +1,9 @@
 import type { CallOptions, ToolCall } from "../call.js";
 import { decodeData } from "../decode.js";
-import { checkLimit, nextChunk, readLimited, utf8, type ResponseLimit } from "../limit.js";
+import { checkLimit, nextChunk, type ResponseLimit, readLimited, utf8 } from "../limit.js";
 import { readLines } from "../lines.js";
 import { ensureOk, mediaType, prepareRequest, send } from "../request.js";
-import { Session, type ClientOptions } from "../session.js";
+import { type ClientOptions, Session } from "../session.js";
 
 /**
  * Options for a {@link StreamableHttpClient}. `maxResponseBytes` bounds one
@@ -50,12 +50,24 @@ export class StreamableHttpClient<TVariables extends string = never> {
 	 */
 	async *stream<TChunk>(
 		call: ToolCall<"streamable_http", TChunk, TVariables>,
-		options: CallOptions = {}
+		options: CallOptions = {},
 	): AsyncGenerator<TChunk | Uint8Array, void, undefined> {
 		const template = this.#session.resolve(call, ["streamable_http"]);
-		const prepared = await prepareRequest(template, call.args, this.#session.tokens, call.tool, options.signal);
+		const prepared = await prepareRequest(
+			template,
+			call.args,
+			this.#session.tokens,
+			call.tool,
+			options.signal,
+		);
 		const target = prepared.url.toString();
-		const response = await send(prepared, this.#session.transport, "never", call.tool, options.signal);
+		const response = await send(
+			prepared,
+			this.#session.transport,
+			"never",
+			call.tool,
+			options.signal,
+		);
 
 		await ensureOk(response, prepared, call.tool, this.#limit);
 
@@ -65,14 +77,22 @@ export class StreamableHttpClient<TVariables extends string = never> {
 		}
 
 		if (media === "application/x-ndjson") {
-			for await (const line of readLines(response.body, this.#limit, call.tool, target, options.signal)) {
+			for await (const line of readLines(
+				response.body,
+				this.#limit,
+				call.tool,
+				target,
+				options.signal,
+			)) {
 				yield decodeData(line, "json", call.tool, target) as TChunk;
 			}
 			return;
 		}
 
 		if (media === "application/json" || media.endsWith("+json")) {
-			const text = utf8(await readLimited(response, this.#limit, call.tool, target, options.signal));
+			const text = utf8(
+				await readLimited(response, this.#limit, call.tool, target, options.signal),
+			);
 			if (text.length > 0) {
 				yield decodeData(text, "json", call.tool, target) as TChunk;
 			}

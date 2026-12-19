@@ -16,7 +16,7 @@ export async function* readLines(
 	limit: number,
 	tool: string,
 	target: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): AsyncGenerator<string> {
 	const reader = stream.getReader();
 	const decoder = new TextDecoder();
@@ -43,7 +43,11 @@ export async function* readLines(
 			joined.set(pending);
 			joined.set(chunk.value, pending.length);
 
-			for (let newline = joined.indexOf(0x0a); newline !== -1; newline = joined.indexOf(0x0a)) {
+			for (
+				let newline = joined.indexOf(0x0a);
+				newline !== -1;
+				newline = joined.indexOf(0x0a)
+			) {
 				if (newline > limit) {
 					throw tooLarge(limit, tool, target);
 				}

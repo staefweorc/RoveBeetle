@@ -13,7 +13,11 @@ import { fillPlainText } from "./placeholders.js";
  * | `text` | set | the template with its placeholders filled |
  * | `text` | absent | the argument values joined with spaces, strings as written and anything else as JSON |
  */
-export function requestPayload(template: TcpTemplate | UdpTemplate, args: Readonly<Record<string, unknown>>, tool: string): string {
+export function requestPayload(
+	template: TcpTemplate | UdpTemplate,
+	args: Readonly<Record<string, unknown>>,
+	tool: string,
+): string {
 	if (template.requestFormat === "json") {
 		return JSON.stringify(args);
 	}
@@ -32,14 +36,24 @@ export function requestPayload(template: TcpTemplate | UdpTemplate, args: Readon
  *
  * @throws {RoveError} `decode_failed` for bytes that are not valid in the encoding.
  */
-export function decodeResponse(bytes: Uint8Array, encoding: string | null, tool: string, target: string): string | Uint8Array {
+export function decodeResponse(
+	bytes: Uint8Array,
+	encoding: string | null,
+	tool: string,
+	target: string,
+): string | Uint8Array {
 	if (encoding === null) {
 		return bytes;
 	}
 	try {
 		return new TextDecoder(encoding, { fatal: true }).decode(bytes);
 	} catch (cause) {
-		throw new RoveError(`the response from ${target} is not valid ${encoding}`, { code: "decode_failed", tool, target, cause });
+		throw new RoveError(`the response from ${target} is not valid ${encoding}`, {
+			code: "decode_failed",
+			tool,
+			target,
+			cause,
+		});
 	}
 }
 

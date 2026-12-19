@@ -6,10 +6,17 @@ import { RoveError } from "../../src/errors.js";
 import { ConfigError, loadConfig } from "./config.js";
 import { discover } from "./discover.js";
 import { BANNER_MARK, emitTools } from "./emit.js";
-import { plan, PlanError } from "./plan.js";
+import { PlanError, plan } from "./plan.js";
 import { ManualError } from "./reader.js";
 import { emitSchema, SchemaError } from "./schema.js";
-import { exportsRegion, posix, previousValues, surfaceRegion, withExports, withRegion } from "./surface.js";
+import {
+	exportsRegion,
+	posix,
+	previousValues,
+	surfaceRegion,
+	withExports,
+	withRegion,
+} from "./surface.js";
 
 // The command a person runs. Diagnostics go to stderr, nothing goes to stdout,
 // and the exit code is the part a script reads: 0 wrote or would write, 1 the
@@ -43,7 +50,7 @@ function report(line: string): void {
 }
 
 async function main(argv: readonly string[]): Promise<number> {
-	let options;
+	let options: { config: string; manual?: string; "dry-run": boolean; help: boolean };
 	try {
 		({ values: options } = parseArgs({
 			args: [...argv],
@@ -88,17 +95,31 @@ async function main(argv: readonly string[]): Promise<number> {
 	}
 }
 
-async function generate(configPath: string, dryRun: boolean, override: string | undefined): Promise<void> {
+async function generate(
+	configPath: string,
+	dryRun: boolean,
+	override: string | undefined,
+): Promise<void> {
 	const config = await loadConfig(configPath);
 	const root = dirname(configPath);
 	const manual =
-		override === undefined ? config.manual : /^https?:/iu.test(override) ? override : resolve(process.cwd(), override);
-	const source = typeof manual === "string" ? manual : `a ${String(manual["call_template_type"])} manual call template`;
+		override === undefined
+			? config.manual
+			: /^https?:/iu.test(override)
+				? override
+				: resolve(process.cwd(), override);
+	const source =
+		typeof manual === "string"
+			? manual
+			: `a ${String(manual["call_template_type"])} manual call template`;
 
 	// The generator is a build tool run by the maintainer, so it may read the
 	// environment: a cli or stdio mcp source inherits from it, through the
 	// same allowlist the runtime applies.
-	const { tools, via } = await discover(manual, root, { graphqlDepth: config.graphql?.depth, environment: process.env });
+	const { tools, via } = await discover(manual, root, {
+		graphqlDepth: config.graphql?.depth,
+		environment: process.env,
+	});
 	const planned = plan(tools, config, via);
 	const written = dryRun ? "would write" : "written";
 
@@ -119,7 +140,9 @@ async function generate(configPath: string, dryRun: boolean, override: string | 
 		const path = join(root, file);
 		const existing = await read(path);
 		if (existing !== undefined && !existing.includes(BANNER_MARK)) {
-			throw new PlanError(`${posix(file)} exists and was not written by this generator; move it aside before generating again`);
+			throw new PlanError(
+				`${posix(file)} exists and was not written by this generator; move it aside before generating again`,
+			);
 		}
 		if (existing === content) {
 			report(`${posix(file)} unchanged`);
@@ -136,7 +159,11 @@ async function generate(configPath: string, dryRun: boolean, override: string | 
 }
 
 /** Deletes modules an earlier run wrote and this one no longer produces. */
-async function removeStale(root: string, files: ReadonlyMap<string, string>, dryRun: boolean): Promise<void> {
+async function removeStale(
+	root: string,
+	files: ReadonlyMap<string, string>,
+	dryRun: boolean,
+): Promise<void> {
 	let present: string[];
 	try {
 		present = await readdir(join(root, TOOLS));
@@ -155,18 +182,28 @@ async function removeStale(root: string, files: ReadonlyMap<string, string>, dry
 		if (!dryRun) {
 			await rm(join(root, file));
 		}
-		report(`${posix(file)} ${dryRun ? "would be removed" : "removed"}, the manual no longer has tools for it`);
+		report(
+			`${posix(file)} ${dryRun ? "would be removed" : "removed"}, the manual no longer has tools for it`,
+		);
 	}
 }
 
-async function updateSurface(root: string, planned: ReturnType<typeof plan>, dryRun: boolean, written: string): Promise<void> {
+async function updateSurface(
+	root: string,
+	planned: ReturnType<typeof plan>,
+	dryRun: boolean,
+	written: string,
+): Promise<void> {
 	const surfacePath = join(root, SURFACE);
 	const before = previousValues((await read(surfacePath)) ?? "");
 	const after = planned.tools.map((tool) => tool.name);
 
 	const updates: [string, (existing: string) => string][] = [
 		[INDEX, (existing) => withRegion(existing, exportsRegion(planned), "generated exports")],
-		[SURFACE, (existing) => withRegion(existing, surfaceRegion(planned), "generated public surface")],
+		[
+			SURFACE,
+			(existing) => withRegion(existing, surfaceRegion(planned), "generated public surface"),
+		],
 		[MANIFEST, (existing) => withExports(existing, planned)],
 	];
 

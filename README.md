@@ -6,12 +6,12 @@ A TypeScript template for publishing a typed client for a set of UTCP tools.
 The generator reads a UTCP manual and writes one function per tool, and a
 client given the wrong credentials does not compile.
 
-The published client needs Node 22 or later, or Bun 1.4.4 or later.
-`npm run generate` needs Node.
+The published client needs Node 26 or later, or Bun 1.5.0 or later.
+`bun run generate` needs Node.
 
 ## Start
 
-1. Copy this repository, `git init`, then `npm install`.
+1. Copy this repository, `git init`, then `bun install`.
 2. Edit `rovebeetle.config.ts`. This is all of it:
 
    ```ts
@@ -26,7 +26,7 @@ The published client needs Node 22 or later, or Bun 1.4.4 or later.
    };
    ```
 
-3. Run `npm run generate`, review the diff, and publish under your own name.
+3. Run `bun run generate`, review the diff, and publish under your own name.
 
 ```ts
 import { getForecast } from "@acme/weather";
@@ -81,3 +81,9 @@ This project was made for some bun web server and LLM clients.
 
 ## Conversion
 Use [this](https://www.utcp.io/next/api/plugins/communication_protocols/http/src/utcp_http/openapi_converter) if you need to convert from OpenAPI to UTCP.
+## TypeScript 7
+
+`tsc` is TypeScript 7 (the native compiler), installed as `typescript7`. The
+`typescript` name points at `@typescript/typescript6` because TypeDoc and
+openapi-typescript still load the TypeScript 6 JavaScript API, which
+TypeScript 7 does not ship. Drop the alias once they support TypeScript 7.

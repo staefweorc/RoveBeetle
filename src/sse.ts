@@ -33,7 +33,7 @@ export async function* readEvents(
 	limit: number,
 	tool: string,
 	target: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): AsyncGenerator<ServerSentEvent> {
 	const reader = body.getReader();
 	const decoder = new TextDecoder("utf-8", { ignoreBOM: false });
@@ -50,7 +50,9 @@ export async function* readEvents(
 	/** Feeds one complete line; returns an event when the line was blank. */
 	const line = (text: string): ServerSentEvent | undefined => {
 		if (text.length === 0) {
-			const event = hasData ? { type: type.length > 0 ? type : "message", data, lastEventId } : undefined;
+			const event = hasData
+				? { type: type.length > 0 ? type : "message", data, lastEventId }
+				: undefined;
 			data = "";
 			hasData = false;
 			type = "";
@@ -74,20 +76,20 @@ export async function* readEvents(
 		}
 
 		switch (field) {
-		case "data":
-			data = hasData ? `${data}\n${value}` : value;
-			hasData = true;
-			break;
-		case "event":
-			type = value;
-			break;
-		case "id":
-			if (!value.includes("\0")) {
-				lastEventId = value;
-			}
-			break;
-		default:
-			break;
+			case "data":
+				data = hasData ? `${data}\n${value}` : value;
+				hasData = true;
+				break;
+			case "event":
+				type = value;
+				break;
+			case "id":
+				if (!value.includes("\0")) {
+					lastEventId = value;
+				}
+				break;
+			default:
+				break;
 		}
 		return undefined;
 	};

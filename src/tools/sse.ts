@@ -20,7 +20,9 @@ export type WatchAlertsResult = components["schemas"]["WatchAlertsResult"];
  * Auth: OAuth2 client credentials from https://auth.example.com/token, scope "alerts:read", sent as Bearer.
  * The manual sets reconnect to true and retry_timeout to 30000 ms. This client never reconnects; wrap the call to retry.
  */
-export function watchAlerts(args: WatchAlertsArgs = {}): ToolCall<"sse", WatchAlertsResult, "CLIENT_ID" | "CLIENT_SECRET"> {
+export function watchAlerts(
+	args: WatchAlertsArgs = {},
+): ToolCall<"sse", WatchAlertsResult, "CLIENT_ID" | "CLIENT_SECRET"> {
 	return {
 		protocol: "sse",
 		tool: "watch_alerts",

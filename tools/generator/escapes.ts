@@ -6,7 +6,7 @@
 const SIMPLE: Readonly<Record<string, string>> = {
 	"\\": "\\",
 	"'": "'",
-	"\"": "\"",
+	'"': '"',
 	a: "\u0007",
 	b: "\b",
 	f: "\f",
@@ -60,7 +60,9 @@ export function decodeEscapes(text: string): string {
 			continue;
 		}
 		if (next === "N") {
-			throw new Error("uses \\N{...}, which needs Python's character name table; write the character or \\u escape instead");
+			throw new Error(
+				"uses \\N{...}, which needs Python's character name table; write the character or \\u escape instead",
+			);
 		}
 		out += char;
 	}

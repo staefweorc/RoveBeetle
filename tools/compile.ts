@@ -38,7 +38,11 @@ export async function compileGenerated(files: ReadonlyMap<string, string>): Prom
 			await writeFile(join(directory, "src", name), source, "utf8");
 		}
 
-		await writeFile(join(directory, "package.json"), JSON.stringify({ name: "generated", type: "module" }), "utf8");
+		await writeFile(
+			join(directory, "package.json"),
+			JSON.stringify({ name: "generated", type: "module" }),
+			"utf8",
+		);
 		await writeFile(
 			join(directory, "tsconfig.json"),
 			JSON.stringify({
@@ -56,11 +60,20 @@ export async function compileGenerated(files: ReadonlyMap<string, string>): Prom
 				},
 				include: ["src/**/*.ts"],
 			}),
-			"utf8"
+			"utf8",
 		);
 
-		const tsc = createRequire(import.meta.url).resolve("typescript/bin/tsc");
-		const compiled = spawnSync(process.execPath, [tsc, "--project", directory], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+		// The package `exports` map hides `bin/tsc`, so resolve package.json and
+		// go from there.
+		const tsc = join(
+			dirname(createRequire(import.meta.url).resolve("typescript7/package.json")),
+			"bin",
+			"tsc",
+		);
+		const compiled = spawnSync(process.execPath, [tsc, "--project", directory], {
+			encoding: "utf8",
+			maxBuffer: 64 * 1024 * 1024,
+		});
 
 		// `tsc` reports with forward slashes even where the directory was joined
 		// with backslashes, so both forms are trimmed.

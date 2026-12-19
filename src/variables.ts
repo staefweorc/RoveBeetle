@@ -37,7 +37,7 @@ export function substitute(text: string, lookup: Lookup): string {
 		return text;
 	}
 	return text.replace(VARIABLE, (_match, braced: string | undefined, bare: string | undefined) =>
-		lookup(braced ?? bare ?? "")
+		lookup(braced ?? bare ?? ""),
 	);
 }
 
@@ -48,12 +48,16 @@ export function substitute(text: string, lookup: Lookup): string {
  *
  * @throws {RoveError} `variable_missing`, naming the variable.
  */
-export function checkVariables(variables: Readonly<Record<string, unknown>>): ReadonlyMap<string, string> {
+export function checkVariables(
+	variables: Readonly<Record<string, unknown>>,
+): ReadonlyMap<string, string> {
 	const checked = new Map<string, string>();
 
 	for (const [name, value] of Object.entries(variables)) {
 		if (typeof value !== "string" || value.length === 0) {
-			throw new RoveError(`variable ${name} must be a non-empty string`, { code: "variable_missing" });
+			throw new RoveError(`variable ${name} must be a non-empty string`, {
+				code: "variable_missing",
+			});
 		}
 		checked.set(name, value);
 	}
@@ -68,7 +72,7 @@ export function lookupIn(variables: ReadonlyMap<string, string>, tool: string): 
 		if (value === undefined) {
 			throw new RoveError(
 				`tool ${tool} needs variable ${name}, which the client was not given; add it to \`variables\``,
-				{ code: "variable_missing", tool }
+				{ code: "variable_missing", tool },
 			);
 		}
 		return value;
@@ -92,7 +96,7 @@ export function lookupIn(variables: ReadonlyMap<string, string>, tool: string): 
 export function resolveTemplate<P extends Protocol>(
 	protocol: P,
 	template: TemplateOf[P],
-	lookup: Lookup
+	lookup: Lookup,
 ): TemplateOf[P] {
 	const fill = (text: string): string => substitute(text, lookup);
 	const fillRecord = (record: Readonly<Record<string, string>>): Record<string, string> =>
@@ -103,55 +107,55 @@ export function resolveTemplate<P extends Protocol>(
 	const resolved = ((): TemplateOf[Protocol] => {
 		const any = template as TemplateOf[Protocol];
 		switch (protocol) {
-		case "http":
-		case "sse":
-		case "streamable_http":
-		case "graphql": {
-			const http = any as TemplateOf["http"];
-			return {
-				...http,
-				url: fill(http.url),
-				headers: fillRecord(http.headers),
-				...(http.auth === undefined ? {} : { auth: resolveAuth(http.auth, fill) }),
-			};
-		}
-		case "websocket": {
-			const socket = any as TemplateOf["websocket"];
-			return {
-				...socket,
-				url: fill(socket.url),
-				headers: fillRecord(socket.headers),
-				...(socket.protocol === undefined ? {} : { protocol: fill(socket.protocol) }),
-				...(socket.auth === undefined ? {} : { auth: resolveAuth(socket.auth, fill) }),
-			};
-		}
-		case "tcp":
-		case "udp": {
-			const socket = any as TemplateOf["tcp"];
-			return { ...socket, host: fill(socket.host) };
-		}
-		case "mcp": {
-			const mcp = any as TemplateOf["mcp"];
-			return {
-				...mcp,
-				server: resolveServer(mcp.server, fill, fillRecord),
-				...(mcp.auth === undefined ? {} : { auth: resolveAuth(mcp.auth, fill) }),
-			};
-		}
-		case "cli": {
-			const cli = any as TemplateOf["cli"];
-			return {
-				...cli,
-				envVars: fillRecord(cli.envVars),
-				...(cli.workingDir === undefined ? {} : { workingDir: fill(cli.workingDir) }),
-			};
-		}
-		case "text":
-			return any;
-		case "file": {
-			const file = any as TemplateOf["file"];
-			return { path: fill(file.path) };
-		}
+			case "http":
+			case "sse":
+			case "streamable_http":
+			case "graphql": {
+				const http = any as TemplateOf["http"];
+				return {
+					...http,
+					url: fill(http.url),
+					headers: fillRecord(http.headers),
+					...(http.auth === undefined ? {} : { auth: resolveAuth(http.auth, fill) }),
+				};
+			}
+			case "websocket": {
+				const socket = any as TemplateOf["websocket"];
+				return {
+					...socket,
+					url: fill(socket.url),
+					headers: fillRecord(socket.headers),
+					...(socket.protocol === undefined ? {} : { protocol: fill(socket.protocol) }),
+					...(socket.auth === undefined ? {} : { auth: resolveAuth(socket.auth, fill) }),
+				};
+			}
+			case "tcp":
+			case "udp": {
+				const socket = any as TemplateOf["tcp"];
+				return { ...socket, host: fill(socket.host) };
+			}
+			case "mcp": {
+				const mcp = any as TemplateOf["mcp"];
+				return {
+					...mcp,
+					server: resolveServer(mcp.server, fill, fillRecord),
+					...(mcp.auth === undefined ? {} : { auth: resolveAuth(mcp.auth, fill) }),
+				};
+			}
+			case "cli": {
+				const cli = any as TemplateOf["cli"];
+				return {
+					...cli,
+					envVars: fillRecord(cli.envVars),
+					...(cli.workingDir === undefined ? {} : { workingDir: fill(cli.workingDir) }),
+				};
+			}
+			case "text":
+				return any;
+			case "file": {
+				const file = any as TemplateOf["file"];
+				return { path: fill(file.path) };
+			}
 		}
 	})();
 
@@ -160,25 +164,25 @@ export function resolveTemplate<P extends Protocol>(
 
 function resolveAuth<A extends Auth>(auth: A, fill: (text: string) => string): A {
 	switch (auth.type) {
-	case "api_key":
-		return { ...auth, key: fill(auth.key) };
-	case "basic":
-		return { ...auth, username: fill(auth.username), password: fill(auth.password) };
-	case "oauth2":
-		return {
-			...auth,
-			tokenUrl: fill(auth.tokenUrl),
-			clientId: fill(auth.clientId),
-			clientSecret: fill(auth.clientSecret),
-			...(auth.scope === undefined ? {} : { scope: fill(auth.scope) }),
-		};
+		case "api_key":
+			return { ...auth, key: fill(auth.key) };
+		case "basic":
+			return { ...auth, username: fill(auth.username), password: fill(auth.password) };
+		case "oauth2":
+			return {
+				...auth,
+				tokenUrl: fill(auth.tokenUrl),
+				clientId: fill(auth.clientId),
+				clientSecret: fill(auth.clientSecret),
+				...(auth.scope === undefined ? {} : { scope: fill(auth.scope) }),
+			};
 	}
 }
 
 function resolveServer(
 	server: McpServer,
 	fill: (text: string) => string,
-	fillRecord: (record: Readonly<Record<string, string>>) => Record<string, string>
+	fillRecord: (record: Readonly<Record<string, string>>) => Record<string, string>,
 ): McpServer {
 	if (server.transport === "http") {
 		return { ...server, url: fill(server.url), headers: fillRecord(server.headers) };

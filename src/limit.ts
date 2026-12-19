@@ -23,7 +23,7 @@ export function checkLimit(options: Partial<ResponseLimit> | undefined): number 
 	if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit <= 0) {
 		throw new RoveError(
 			`maxResponseBytes is required and must be a positive integer, such as 1_048_576 for 1 MiB; got ${String(limit)}`,
-			{ code: "unsupported_value" }
+			{ code: "unsupported_value" },
 		);
 	}
 	return limit;
@@ -50,7 +50,7 @@ export async function readLimited(
 	limit: number,
 	tool: string,
 	target: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): Promise<Uint8Array> {
 	const declared = Number(response.headers.get("content-length") ?? NaN);
 	if (Number.isFinite(declared) && declared > limit) {
@@ -99,7 +99,7 @@ export async function nextChunk(
 	reader: ReadableStreamDefaultReader<Uint8Array>,
 	tool: string,
 	target: string,
-	signal: AbortSignal | undefined
+	signal: AbortSignal | undefined,
 ): Promise<Awaited<ReturnType<ReadableStreamDefaultReader<Uint8Array>["read"]>>> {
 	signal?.throwIfAborted();
 	let onAbort: (() => void) | undefined;
@@ -107,19 +107,26 @@ export async function nextChunk(
 		signal === undefined
 			? undefined
 			: new Promise<never>((_resolve, reject) => {
-				onAbort = (): void => {
-					reader.cancel(signal.reason).catch(() => undefined);
-					reject(signal.reason);
-				};
-				signal.addEventListener("abort", onAbort, { once: true });
-			});
+					onAbort = (): void => {
+						reader.cancel(signal.reason).catch(() => undefined);
+						reject(signal.reason);
+					};
+					signal.addEventListener("abort", onAbort, { once: true });
+				});
 	try {
-		return await (aborted === undefined ? reader.read() : Promise.race([reader.read(), aborted]));
+		return await (aborted === undefined
+			? reader.read()
+			: Promise.race([reader.read(), aborted]));
 	} catch (cause) {
 		if (signal?.aborted === true) {
 			throw signal.reason;
 		}
-		throw new RoveError(`the response from ${target} stopped arriving`, { code: "transport_failed", tool, target, cause });
+		throw new RoveError(`the response from ${target} stopped arriving`, {
+			code: "transport_failed",
+			tool,
+			target,
+			cause,
+		});
 	} finally {
 		if (onAbort !== undefined) {
 			signal?.removeEventListener("abort", onAbort);

@@ -52,8 +52,8 @@ const KEYS = ["manual", "protocols", "names", "skip", "graphql"];
 /** Words a generated function cannot be named. */
 export const RESERVED = new Set(
 	"break case catch class const continue debugger default delete do else enum export extends false finally for function if import in instanceof new null return super switch this throw true try typeof var void while with yield let static implements interface package private protected public await arguments eval".split(
-		" "
-	)
+		" ",
+	),
 );
 
 /**
@@ -65,7 +65,9 @@ export async function loadConfig(path: string): Promise<GeneratorConfig> {
 	try {
 		await access(path);
 	} catch {
-		throw new ConfigError(`${path} does not exist; create it with \`export default { manual: "...", protocols: ["http"] }\``);
+		throw new ConfigError(
+			`${path} does not exist; create it with \`export default { manual: "...", protocols: ["http"] }\``,
+		);
 	}
 
 	let module: { default?: unknown };
@@ -84,13 +86,17 @@ export async function loadConfig(path: string): Promise<GeneratorConfig> {
  */
 export function checkConfig(value: unknown, path: string): GeneratorConfig {
 	if (typeof value !== "object" || value === null || Array.isArray(value)) {
-		throw new ConfigError(`${path} must export a default object, such as \`export default { manual: "./manual.json", protocols: ["http"] }\``);
+		throw new ConfigError(
+			`${path} must export a default object, such as \`export default { manual: "./manual.json", protocols: ["http"] }\``,
+		);
 	}
 	const config = value as Record<string, unknown>;
 
 	for (const key of Object.keys(config)) {
 		if (!KEYS.includes(key)) {
-			throw new ConfigError(`${path}: \`${key}\` is not a config key; the keys are ${KEYS.join(", ")}`);
+			throw new ConfigError(
+				`${path}: \`${key}\` is not a config key; the keys are ${KEYS.join(", ")}`,
+			);
 		}
 	}
 
@@ -98,25 +104,33 @@ export function checkConfig(value: unknown, path: string): GeneratorConfig {
 
 	if (typeof manual === "string") {
 		if (manual.length === 0) {
-			throw new ConfigError(`${path}: \`manual\` is empty; give a path, an https URL, or a manual call template`);
+			throw new ConfigError(
+				`${path}: \`manual\` is empty; give a path, an https URL, or a manual call template`,
+			);
 		}
 	} else if (typeof manual !== "object" || manual === null || Array.isArray(manual)) {
-		throw new ConfigError(`${path}: \`manual\` is required: a path, an https URL, or a manual call template`);
+		throw new ConfigError(
+			`${path}: \`manual\` is required: a path, an https URL, or a manual call template`,
+		);
 	} else {
 		const variable = findVariable(manual);
 		if (variable !== undefined) {
 			throw new ConfigError(
-				`${path}: \`manual\` contains \${${variable}}; the config is code, so read it with process.env["${variable}"] instead`
+				`${path}: \`manual\` contains \${${variable}}; the config is code, so read it with process.env["${variable}"] instead`,
 			);
 		}
 	}
 
 	if (!Array.isArray(protocols) || protocols.length === 0) {
-		throw new ConfigError(`${path}: \`protocols\` is required: the protocols this package may speak, such as ["http"]`);
+		throw new ConfigError(
+			`${path}: \`protocols\` is required: the protocols this package may speak, such as ["http"]`,
+		);
 	}
 	for (const protocol of protocols) {
 		if (!(PROTOCOLS as readonly unknown[]).includes(protocol)) {
-			throw new ConfigError(`${path}: \`protocols\` has ${JSON.stringify(protocol)}; the protocols are ${PROTOCOLS.join(", ")}`);
+			throw new ConfigError(
+				`${path}: \`protocols\` has ${JSON.stringify(protocol)}; the protocols are ${PROTOCOLS.join(", ")}`,
+			);
 		}
 	}
 	if (new Set(protocols).size !== protocols.length) {
@@ -128,13 +142,22 @@ export function checkConfig(value: unknown, path: string): GeneratorConfig {
 			throw new ConfigError(`${path}: \`names\` must map tool names to function names`);
 		}
 		for (const [tool, name] of Object.entries(names)) {
-			if (typeof name !== "string" || !/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(name) || RESERVED.has(name)) {
-				throw new ConfigError(`${path}: \`names\` gives ${JSON.stringify(tool)} the name ${JSON.stringify(name)}, which is not a usable function name`);
+			if (
+				typeof name !== "string" ||
+				!/^[A-Za-z_$][A-Za-z0-9_$]*$/u.test(name) ||
+				RESERVED.has(name)
+			) {
+				throw new ConfigError(
+					`${path}: \`names\` gives ${JSON.stringify(tool)} the name ${JSON.stringify(name)}, which is not a usable function name`,
+				);
 			}
 		}
 	}
 
-	if (skip !== undefined && (!Array.isArray(skip) || skip.some((item) => typeof item !== "string"))) {
+	if (
+		skip !== undefined &&
+		(!Array.isArray(skip) || skip.some((item) => typeof item !== "string"))
+	) {
 		throw new ConfigError(`${path}: \`skip\` must be a list of tool names`);
 	}
 
@@ -144,12 +167,16 @@ export function checkConfig(value: unknown, path: string): GeneratorConfig {
 		}
 		for (const key of Object.keys(graphql)) {
 			if (key !== "depth") {
-				throw new ConfigError(`${path}: \`graphql.${key}\` is not a config key; the only one is depth`);
+				throw new ConfigError(
+					`${path}: \`graphql.${key}\` is not a config key; the only one is depth`,
+				);
 			}
 		}
 		const { depth } = graphql as { depth?: unknown };
 		if (typeof depth !== "number" || !Number.isSafeInteger(depth) || depth < 1) {
-			throw new ConfigError(`${path}: \`graphql.depth\` must be a whole number of at least 1, such as 2`);
+			throw new ConfigError(
+				`${path}: \`graphql.depth\` must be a whole number of at least 1, such as 2`,
+			);
 		}
 	}
 

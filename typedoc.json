@@ -19,7 +19,5 @@
 	"excludePrivate": true,
 	"excludeInternal": true,
 	"readme": "README.md",
-	"intentionallyNotExported": [
-		"components"
-	]
+	"intentionallyNotExported": ["components"]
 }

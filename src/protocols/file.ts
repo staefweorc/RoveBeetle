@@ -4,11 +4,13 @@ import { fileURLToPath } from "node:url";
 
 import type { CallOptions, ToolCall } from "../call.js";
 import { RoveError } from "../errors.js";
-import { checkLimit, tooLarge, utf8, type ResponseLimit } from "../limit.js";
-import { Session, type ClientOptions } from "../session.js";
+import { checkLimit, type ResponseLimit, tooLarge, utf8 } from "../limit.js";
+import { type ClientOptions, Session } from "../session.js";
 
 /** Options for a {@link FileClient}. `maxResponseBytes` bounds the file's size. */
-export interface FileClientOptions<TVariables extends string> extends Omit<ClientOptions<TVariables>, "transport" | "now">, ResponseLimit {
+export interface FileClientOptions<TVariables extends string>
+	extends Omit<ClientOptions<TVariables>, "transport" | "now">,
+		ResponseLimit {
 	/**
 	 * The directory relative paths resolve against, and the only one files
 	 * are read from: a path that resolves outside it is refused. Required,
@@ -33,13 +35,18 @@ export class FileClient<TVariables extends string = never> {
 		this.#session = new Session(options, options?.maxResponseBytes);
 		this.#limit = checkLimit(options);
 		if (typeof options.root !== "string" && !(options.root instanceof URL)) {
-			throw new RoveError("root is required: the directory files may be read from, or \"/\" for any", {
-				code: "unsupported_value",
-			});
+			throw new RoveError(
+				'root is required: the directory files may be read from, or "/" for any',
+				{
+					code: "unsupported_value",
+				},
+			);
 		}
 		// On Windows "/" resolves to the current drive only; it means any path.
 		this.#anywhere = options.root === "/";
-		this.#root = resolve(options.root instanceof URL ? fileURLToPath(options.root) : options.root);
+		this.#root = resolve(
+			options.root instanceof URL ? fileURLToPath(options.root) : options.root,
+		);
 	}
 
 	/**
@@ -51,7 +58,10 @@ export class FileClient<TVariables extends string = never> {
 	 * when it cannot be read (the `cause` has the system error code, such as
 	 * `ENOENT`). An abort rejects with the signal's reason.
 	 */
-	async call<TResult = string>(call: ToolCall<"file", TResult, TVariables>, options: CallOptions = {}): Promise<TResult> {
+	async call<TResult = string>(
+		call: ToolCall<"file", TResult, TVariables>,
+		options: CallOptions = {},
+	): Promise<TResult> {
 		const template = this.#session.resolve(call, ["file"]);
 		const path = resolve(this.#root, template.path);
 		this.#confine(this.#root, path, template.path, call.tool);
@@ -68,14 +78,24 @@ export class FileClient<TVariables extends string = never> {
 			if (cause instanceof RoveError) {
 				throw cause;
 			}
-			throw new RoveError(`could not open ${path}`, { code: "transport_failed", tool: call.tool, target: path, cause });
+			throw new RoveError(`could not open ${path}`, {
+				code: "transport_failed",
+				tool: call.tool,
+				target: path,
+				cause,
+			});
 		}
 
-		let handle;
+		let handle: Awaited<ReturnType<typeof open>>;
 		try {
 			handle = await open(real, "r");
 		} catch (cause) {
-			throw new RoveError(`could not open ${path}`, { code: "transport_failed", tool: call.tool, target: path, cause });
+			throw new RoveError(`could not open ${path}`, {
+				code: "transport_failed",
+				tool: call.tool,
+				target: path,
+				cause,
+			});
 		}
 		try {
 			const { size } = await handle.stat();
@@ -108,7 +128,12 @@ export class FileClient<TVariables extends string = never> {
 			if (cause instanceof RoveError || options.signal?.aborted === true) {
 				throw cause;
 			}
-			throw new RoveError(`could not read ${path}`, { code: "transport_failed", tool: call.tool, target: path, cause });
+			throw new RoveError(`could not read ${path}`, {
+				code: "transport_failed",
+				tool: call.tool,
+				target: path,
+				cause,
+			});
 		} finally {
 			await handle.close();
 		}

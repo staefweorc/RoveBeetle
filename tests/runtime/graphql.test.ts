@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
 
-import { buildSchema, graphql, type GraphQLSchema } from "graphql";
+import { buildSchema, type GraphQLSchema, graphql } from "graphql";
 import { useServer } from "graphql-ws/use/ws";
 import { WebSocketServer } from "ws";
 
@@ -43,7 +43,13 @@ function executing(): ReturnType<typeof scripted> {
 			variables: Record<string, unknown>;
 			operationName?: string;
 		};
-		const result = await graphql({ schema, source: query, rootValue: root, variableValues: variables, operationName });
+		const result = await graphql({
+			schema,
+			source: query,
+			rootValue: root,
+			variableValues: variables,
+			operationName,
+		});
 		return json(result);
 	};
 	return scripted(answer, answer, answer, answer);
@@ -60,7 +66,10 @@ function template(overrides: Partial<GraphqlTemplate> = {}): GraphqlTemplate {
 	};
 }
 
-function call<T = unknown>(overrides: Partial<GraphqlTemplate> = {}, args: Record<string, unknown> = {}): ToolCall<"graphql", T> {
+function call<T = unknown>(
+	overrides: Partial<GraphqlTemplate> = {},
+	args: Record<string, unknown> = {},
+): ToolCall<"graphql", T> {
 	return { protocol: "graphql", tool: "user", template: template(overrides), args };
 }
 
@@ -70,7 +79,10 @@ function isCode(code: string): (error: unknown) => boolean {
 
 describe("graphql queries and mutations", () => {
 	test("maxResponseBytes is required", () => {
-		assert.throws(() => new GraphqlClient({ variables: {} } as never), isCode("unsupported_value"));
+		assert.throws(
+			() => new GraphqlClient({ variables: {} } as never),
+			isCode("unsupported_value"),
+		);
 	});
 
 	test("a query is one POST of query, variables and operation name, and resolves with data", async () => {
@@ -92,7 +104,13 @@ describe("graphql queries and mutations", () => {
 		const { transport } = executing();
 		const client = new GraphqlClient({ variables: {}, transport, maxResponseBytes: 4096 });
 		const data = await client.call(
-			call({ operationType: "mutation", query: "mutation R($id: ID!, $name: String!) { rename(id: $id, name: $name) { name } }" }, { id: "1", name: "n" })
+			call(
+				{
+					operationType: "mutation",
+					query: "mutation R($id: ID!, $name: String!) { rename(id: $id, name: $name) { name } }",
+				},
+				{ id: "1", name: "n" },
+			),
 		);
 		assert.deepEqual(data, { rename: { name: "n" } });
 	});
@@ -114,7 +132,11 @@ describe("graphql queries and mutations", () => {
 
 	test("the query is never substituted, so $id stays a GraphQL variable", async () => {
 		const { transport, seen } = executing();
-		const client = new GraphqlClient({ variables: { id: "should-not-appear" }, transport, maxResponseBytes: 4096 });
+		const client = new GraphqlClient({
+			variables: { id: "should-not-appear" },
+			transport,
+			maxResponseBytes: 4096,
+		});
 		await client.call(call({}, { id: "1" }));
 		assert.match(JSON.parse(seen[0]?.body ?? "").query, /\$id: ID!/u);
 	});
@@ -122,12 +144,14 @@ describe("graphql queries and mutations", () => {
 	test("errors in the result fail the call, with the result as body, even next to partial data", async () => {
 		const { transport } = executing();
 		const client = new GraphqlClient({ variables: {}, transport, maxResponseBytes: 4096 });
-		await assert.rejects(client.call(call({ query: "{ broken user(id: \"1\") { id } }" })), (error: unknown) =>
-			error instanceof RoveError &&
-			error.code === "status" &&
-			error.status === 200 &&
-			error.message.includes("resolver exploded") &&
-			JSON.parse(error.body ?? "").data.user.id === "1"
+		await assert.rejects(
+			client.call(call({ query: '{ broken user(id: "1") { id } }' })),
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "status" &&
+				error.status === 200 &&
+				error.message.includes("resolver exploded") &&
+				JSON.parse(error.body ?? "").data.user.id === "1",
 		);
 	});
 
@@ -140,7 +164,11 @@ describe("graphql queries and mutations", () => {
 	test("an HTTP error status is a status error with the body", async () => {
 		const { transport } = scripted(json({ errors: [{ message: "bad" }] }, { status: 400 }));
 		const client = new GraphqlClient({ variables: {}, transport, maxResponseBytes: 4096 });
-		await assert.rejects(client.call(call()), (error: unknown) => error instanceof RoveError && error.code === "status" && error.status === 400);
+		await assert.rejects(
+			client.call(call()),
+			(error: unknown) =>
+				error instanceof RoveError && error.code === "status" && error.status === 400,
+		);
 	});
 
 	for (const [label, body] of [
@@ -149,21 +177,43 @@ describe("graphql queries and mutations", () => {
 		["neither data nor errors", "{}"],
 	] as const) {
 		test(`a body that is ${label} is decode_failed`, async () => {
-			const { transport } = scripted(new Response(body, { headers: { "content-type": "application/json" } }));
+			const { transport } = scripted(
+				new Response(body, { headers: { "content-type": "application/json" } }),
+			);
 			const client = new GraphqlClient({ variables: {}, transport, maxResponseBytes: 4096 });
 			await assert.rejects(client.call(call()), isCode("decode_failed"));
 		});
 	}
 
 	test("a subscription is refused by call()", async () => {
-		const client = new GraphqlClient({ variables: {}, transport: scripted().transport, maxResponseBytes: 4096 });
-		await assert.rejects(client.call(call({ operationType: "subscription" })), isCode("unsupported_value"));
+		const client = new GraphqlClient({
+			variables: {},
+			transport: scripted().transport,
+			maxResponseBytes: 4096,
+		});
+		await assert.rejects(
+			client.call(call({ operationType: "subscription" })),
+			isCode("unsupported_value"),
+		);
 	});
 
 	test("auth is applied to the POST", async () => {
 		const { transport, seen } = scripted(json({ data: {} }));
-		const client = new GraphqlClient({ variables: { KEY: "k" }, transport, maxResponseBytes: 4096 });
-		await client.call(call({ auth: { type: "api_key", key: "Bearer $KEY", name: "Authorization", location: "header" } }));
+		const client = new GraphqlClient({
+			variables: { KEY: "k" },
+			transport,
+			maxResponseBytes: 4096,
+		});
+		await client.call(
+			call({
+				auth: {
+					type: "api_key",
+					key: "Bearer $KEY",
+					name: "Authorization",
+					location: "header",
+				},
+			}),
+		);
 		assert.equal(seen[0]?.headers["authorization"], "Bearer k");
 	});
 });
@@ -187,8 +237,19 @@ describe("graphql subscriptions", () => {
 		await new Promise<void>((resolve) => server.close(() => resolve()));
 	});
 
-	const subscription = (query: string, overrides: Partial<GraphqlTemplate> = {}): ToolCall<"graphql", unknown> =>
-		call({ url: `http://127.0.0.1:${port}/graphql`, operationType: "subscription", query, ...overrides }, { count: 3 });
+	const subscription = (
+		query: string,
+		overrides: Partial<GraphqlTemplate> = {},
+	): ToolCall<"graphql", unknown> =>
+		call(
+			{
+				url: `http://127.0.0.1:${port}/graphql`,
+				operationType: "subscription",
+				query,
+				...overrides,
+			},
+			{ count: 3 },
+		);
 
 	async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
 		const out: T[] = [];
@@ -200,7 +261,9 @@ describe("graphql subscriptions", () => {
 
 	test("a subscription yields each result's data until the server completes it", async () => {
 		const client = new GraphqlClient({ variables: {}, maxResponseBytes: 4096 });
-		const events = await collect(client.stream(subscription("subscription T($count: Int!) { ticks(count: $count) }")));
+		const events = await collect(
+			client.stream(subscription("subscription T($count: Int!) { ticks(count: $count) }")),
+		);
 		assert.deepEqual(events, [{ ticks: 1 }, { ticks: 2 }, { ticks: 3 }]);
 	});
 
@@ -210,8 +273,8 @@ describe("graphql subscriptions", () => {
 			client.stream(
 				subscription("subscription T($count: Int!) { ticks(count: $count) }", {
 					auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" },
-				})
-			)
+				}),
+			),
 		);
 		assert.equal(handshakes.at(-1)?.["x-api-key"], "k");
 		assert.equal(handshakes.at(-1)?.["sec-websocket-protocol"], "graphql-transport-ws");
@@ -226,19 +289,24 @@ describe("graphql subscriptions", () => {
 					got.push(event);
 				}
 			})(),
-			isCode("status")
+			isCode("status"),
 		);
 		assert.deepEqual(got, [{ failing: 1 }]);
 	});
 
 	test("a subscription the server rejects fails with status", async () => {
 		const client = new GraphqlClient({ variables: {}, maxResponseBytes: 4096 });
-		await assert.rejects(collect(client.stream(subscription("subscription { nope }"))), isCode("status"));
+		await assert.rejects(
+			collect(client.stream(subscription("subscription { nope }"))),
+			isCode("status"),
+		);
 	});
 
 	test("breaking out early completes the operation and closes the connection", async () => {
 		const client = new GraphqlClient({ variables: {}, maxResponseBytes: 4096 });
-		for await (const event of client.stream(subscription("subscription T($count: Int!) { ticks(count: $count) }"))) {
+		for await (const event of client.stream(
+			subscription("subscription T($count: Int!) { ticks(count: $count) }"),
+		)) {
 			assert.deepEqual(event, { ticks: 1 });
 			break;
 		}
@@ -254,8 +322,12 @@ describe("graphql subscriptions", () => {
 	test("a plain ws URL to a public host is refused", async () => {
 		const client = new GraphqlClient({ variables: {}, maxResponseBytes: 4096 });
 		await assert.rejects(
-			collect(client.stream(call({ url: "http://api.example.com/graphql", operationType: "subscription" }))),
-			isCode("insecure_url")
+			collect(
+				client.stream(
+					call({ url: "http://api.example.com/graphql", operationType: "subscription" }),
+				),
+			),
+			isCode("insecure_url"),
 		);
 	});
 });

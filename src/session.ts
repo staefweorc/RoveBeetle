@@ -37,20 +37,34 @@ export class Session {
 	 * which the client validates right after constructing this.
 	 */
 	constructor(options: ClientOptions<string>, limit: number) {
-		if (typeof options !== "object" || options === null || typeof options.variables !== "object" || options.variables === null) {
-			throw new RoveError("variables is required; pass {} when the tools need none", { code: "variable_missing" });
+		if (
+			typeof options !== "object" ||
+			options === null ||
+			typeof options.variables !== "object" ||
+			options.variables === null
+		) {
+			throw new RoveError("variables is required; pass {} when the tools need none", {
+				code: "variable_missing",
+			});
 		}
 		this.#variables = checkVariables(options.variables);
 		this.transport = options.transport ?? globalTransport;
-		this.tokens = new TokenSource({ transport: this.transport, now: options.now ?? Date.now, maxResponseBytes: limit });
+		this.tokens = new TokenSource({
+			transport: this.transport,
+			now: options.now ?? Date.now,
+			maxResponseBytes: limit,
+		});
 	}
 
 	/** The call's template with this client's variables filled in. */
-	resolve<P extends Protocol>(call: ToolCall<P, unknown, string>, expected: readonly P[]): TemplateOf[P] {
+	resolve<P extends Protocol>(
+		call: ToolCall<P, unknown, string>,
+		expected: readonly P[],
+	): TemplateOf[P] {
 		if (!expected.includes(call.protocol)) {
 			throw new RoveError(
 				`tool ${call.tool} uses ${call.protocol}, and this client sends ${expected.join(" and ")}`,
-				{ code: "unsupported_value", tool: call.tool }
+				{ code: "unsupported_value", tool: call.tool },
 			);
 		}
 		return resolveTemplate(call.protocol, call.template, lookupIn(this.#variables, call.tool));

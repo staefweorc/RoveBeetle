@@ -32,7 +32,7 @@ export function exportsRegion(plan: Plan): string {
 		[
 			"/** Every variable the manual's tools need; a client's `variables` is keyed by these. */",
 			`export type VariableName = ${variables.length === 0 ? "never" : variables.map((name) => JSON.stringify(name)).join(" | ")};`,
-		].join("\n")
+		].join("\n"),
 	);
 	return blocks.join("\n\n");
 }

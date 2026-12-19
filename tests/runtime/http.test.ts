@@ -21,16 +21,24 @@ function template(overrides: Partial<HttpTemplate> = {}): HttpTemplate {
 
 function call<TResult = unknown>(
 	overrides: Partial<HttpTemplate> = {},
-	args: Record<string, unknown> = {}
+	args: Record<string, unknown> = {},
 ): ToolCall<"http", TResult> {
 	return { protocol: "http", tool: "list_items", template: template(overrides), args };
 }
 
-function client(
-	...answers: Parameters<typeof scripted>
-): { http: HttpClient<string>; seen: ReturnType<typeof scripted>["seen"] } {
+function client(...answers: Parameters<typeof scripted>): {
+	http: HttpClient<string>;
+	seen: ReturnType<typeof scripted>["seen"];
+} {
 	const { transport, seen } = scripted(...answers);
-	return { http: new HttpClient<string>({ variables: { KEY: "k1", HOST: "api.example.com" }, transport, maxResponseBytes: 4096 }), seen };
+	return {
+		http: new HttpClient<string>({
+			variables: { KEY: "k1", HOST: "api.example.com" },
+			transport,
+			maxResponseBytes: 4096,
+		}),
+		seen,
+	};
 }
 
 function isCode(code: string): (error: unknown) => boolean {
@@ -45,7 +53,10 @@ describe("constructing an http client", () => {
 	});
 
 	test("an empty variable value is refused at construction, not at the first call", () => {
-		assert.throws(() => new HttpClient({ variables: { KEY: "" }, maxResponseBytes: 4096 }), isCode("variable_missing"));
+		assert.throws(
+			() => new HttpClient({ variables: { KEY: "" }, maxResponseBytes: 4096 }),
+			isCode("variable_missing"),
+		);
 	});
 
 	test("constructing a client sends nothing", () => {
@@ -55,7 +66,12 @@ describe("constructing an http client", () => {
 
 	test("a call for another protocol is refused", async () => {
 		const { http } = client();
-		const sse = { protocol: "sse", tool: "x", template: template(), args: {} } as unknown as ToolCall<"http", unknown, string>;
+		const sse = {
+			protocol: "sse",
+			tool: "x",
+			template: template(),
+			args: {},
+		} as unknown as ToolCall<"http", unknown, string>;
 		await assert.rejects(http.call(sse), isCode("unsupported_value"));
 	});
 
@@ -68,16 +84,23 @@ describe("constructing an http client", () => {
 				json({ access_token: "t1", token_type: "bearer", expires_in: 60 }),
 				json({}),
 				json({ access_token: "t2", token_type: "bearer", expires_in: 60 }),
-				json({})
+				json({}),
 			);
 			const http = new HttpClient({ variables: {}, transport, maxResponseBytes: 4096 });
-			const authed = call({ auth: { type: "oauth2", tokenUrl: "https://a.example.com/t", clientId: "i", clientSecret: "s" } });
+			const authed = call({
+				auth: {
+					type: "oauth2",
+					tokenUrl: "https://a.example.com/t",
+					clientId: "i",
+					clientSecret: "s",
+				},
+			});
 			await http.call(authed);
 			now += 60_000;
 			await http.call(authed);
 			assert.deepEqual(
 				seen.map((request) => request.headers["authorization"]),
-				[`Basic ${base64("i:s")}`, "Bearer t1", `Basic ${base64("i:s")}`, "Bearer t2"]
+				[`Basic ${base64("i:s")}`, "Bearer t1", `Basic ${base64("i:s")}`, "Bearer t2"],
 			);
 		} finally {
 			Date.now = original;
@@ -113,33 +136,56 @@ describe("where arguments go", () => {
 					headerFields: ["x-trace"],
 					bodyField: "body",
 				},
-				{ user_id: "u/1 ?", "x-trace": "abc", body: { title: "hi" }, limit: 10, draft: false }
-			)
+				{
+					user_id: "u/1 ?",
+					"x-trace": "abc",
+					body: { title: "hi" },
+					limit: 10,
+					draft: false,
+				},
+			),
 		);
 		const [request] = seen;
 		assert.equal(request?.method, "POST");
-		assert.equal(request?.url, "https://api.example.com/v1/users/u%2F1%20%3F/posts?limit=10&draft=false");
+		assert.equal(
+			request?.url,
+			"https://api.example.com/v1/users/u%2F1%20%3F/posts?limit=10&draft=false",
+		);
 		assert.equal(request?.headers["x-trace"], "abc");
 		assert.equal(request?.headers["content-type"], "application/json");
-		assert.equal(request?.body, "{\"title\":\"hi\"}");
+		assert.equal(request?.body, '{"title":"hi"}');
 	});
 
 	test("a path field used twice is filled in both places", async () => {
 		const { http, seen } = client(json({}));
-		await http.call(call({ url: "https://a.example.com/{id}/x/{id}", pathFields: ["id"] }, { id: 7 }));
+		await http.call(
+			call({ url: "https://a.example.com/{id}/x/{id}", pathFields: ["id"] }, { id: 7 }),
+		);
 		assert.equal(seen[0]?.url, "https://a.example.com/7/x/7");
 	});
 
 	test("a brace in a variable's value is text, not a placeholder", async () => {
 		const { transport, seen } = scripted(json({}));
-		const http = new HttpClient({ variables: { SEG: "{id}" }, transport, maxResponseBytes: 4096 });
-		await http.call({ protocol: "http", tool: "t", template: template({ url: "https://a.example.com/${SEG}" }), args: { id: 1 } });
+		const http = new HttpClient({
+			variables: { SEG: "{id}" },
+			transport,
+			maxResponseBytes: 4096,
+		});
+		await http.call({
+			protocol: "http",
+			tool: "t",
+			template: template({ url: "https://a.example.com/${SEG}" }),
+			args: { id: 1 },
+		});
 		assert.equal(seen[0]?.url, "https://a.example.com/%7Bid%7D?id=1");
 	});
 
 	test("a missing path field is refused before anything is sent", async () => {
 		const { http, seen } = client();
-		await assert.rejects(http.call(call({ url: "https://a.example.com/{id}", pathFields: ["id"] }, {})), isCode("unsupported_value"));
+		await assert.rejects(
+			http.call(call({ url: "https://a.example.com/{id}", pathFields: ["id"] }, {})),
+			isCode("unsupported_value"),
+		);
 		assert.equal(seen.length, 0);
 	});
 
@@ -175,55 +221,89 @@ describe("where arguments go", () => {
 	] as const) {
 		test(`${label} in the query is refused`, async () => {
 			const { http, seen } = client();
-			await assert.rejects(http.call(call({}, { filter: value })), isCode("unsupported_value"));
+			await assert.rejects(
+				http.call(call({}, { filter: value })),
+				isCode("unsupported_value"),
+			);
 			assert.equal(seen.length, 0);
 		});
 	}
 
 	test("an object as a header is refused", async () => {
 		const { http } = client();
-		await assert.rejects(http.call(call({ headerFields: ["h"] }, { h: { a: 1 } })), isCode("unsupported_value"));
+		await assert.rejects(
+			http.call(call({ headerFields: ["h"] }, { h: { a: 1 } })),
+			isCode("unsupported_value"),
+		);
 	});
 
 	for (const value of ["a\r\nx-evil: 1", "a\nb", "a\0b"]) {
 		test(`a header argument containing ${JSON.stringify(value)} is refused, so it cannot add a header`, async () => {
 			const { http, seen } = client();
-			await assert.rejects(http.call(call({ headerFields: ["h"] }, { h: value })), isCode("unsupported_value"));
+			await assert.rejects(
+				http.call(call({ headerFields: ["h"] }, { h: value })),
+				isCode("unsupported_value"),
+			);
 			assert.equal(seen.length, 0);
 		});
 	}
 
 	test("a template header carrying a line break after substitution is refused", async () => {
 		const { transport } = scripted();
-		const http = new HttpClient({ variables: { V: "a\r\nb" }, transport, maxResponseBytes: 4096 });
+		const http = new HttpClient({
+			variables: { V: "a\r\nb" },
+			transport,
+			maxResponseBytes: 4096,
+		});
 		await assert.rejects(
-			http.call({ protocol: "http", tool: "t", template: template({ headers: { h: "${V}" } }), args: {} }),
-			isCode("unsupported_value")
+			http.call({
+				protocol: "http",
+				tool: "t",
+				template: template({ headers: { h: "${V}" } }),
+				args: {},
+			}),
+			isCode("unsupported_value"),
 		);
 	});
 
 	test("a header field argument overrides a template header of the same name", async () => {
 		const { http, seen } = client(json({}));
-		await http.call(call({ headers: { "x-mode": "fixed" }, headerFields: ["x-mode"] }, { "x-mode": "chosen" }));
+		await http.call(
+			call(
+				{ headers: { "x-mode": "fixed" }, headerFields: ["x-mode"] },
+				{ "x-mode": "chosen" },
+			),
+		);
 		assert.equal(seen[0]?.headers["x-mode"], "chosen");
 	});
 });
 
 describe("request bodies", () => {
-	const post = (contentType: string, body: unknown, headers: Record<string, string> = {}): ToolCall<"http", unknown, string> =>
+	const post = (
+		contentType: string,
+		body: unknown,
+		headers: Record<string, string> = {},
+	): ToolCall<"http", unknown, string> =>
 		call({ method: "POST", bodyField: "body", contentType, headers }, { body });
 
 	test("application/json and +json types send JSON", async () => {
 		const { http, seen } = client(json({}), json({}));
 		await http.call(post("application/json", [1, "a"]));
 		await http.call(post("application/merge-patch+json; charset=utf-8", "text"));
-		assert.equal(seen[0]?.body, "[1,\"a\"]");
-		assert.equal(seen[1]?.body, "\"text\"");
+		assert.equal(seen[0]?.body, '[1,"a"]');
+		assert.equal(seen[1]?.body, '"text"');
 	});
 
 	test("a form content type sends an object as form fields, arrays repeated", async () => {
 		const { http, seen } = client(json({}));
-		await http.call(post("application/x-www-form-urlencoded", { a: "x y", b: [1, 2], c: undefined, d: null }));
+		await http.call(
+			post("application/x-www-form-urlencoded", {
+				a: "x y",
+				b: [1, 2],
+				c: undefined,
+				d: null,
+			}),
+		);
 		assert.equal(seen[0]?.body, "a=x+y&b=1&b=2");
 	});
 
@@ -264,14 +344,25 @@ describe("request bodies", () => {
 describe("auth on http calls", () => {
 	test("an api key in the query replaces an argument with the same name", async () => {
 		const { http, seen } = client(json({}));
-		await http.call(call({ auth: { type: "api_key", key: "${KEY}", name: "key", location: "query" } }, { key: "spoof", a: 1 }));
+		await http.call(
+			call(
+				{ auth: { type: "api_key", key: "${KEY}", name: "key", location: "query" } },
+				{ key: "spoof", a: 1 },
+			),
+		);
 		assert.equal(seen[0]?.url, "https://api.example.com/v1/items?key=k1&a=1");
 	});
 
 	test("an api key in a header replaces a header argument with the same name", async () => {
 		const { http, seen } = client(json({}));
 		await http.call(
-			call({ headerFields: ["X-Api-Key"], auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" } }, { "X-Api-Key": "spoof" })
+			call(
+				{
+					headerFields: ["X-Api-Key"],
+					auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" },
+				},
+				{ "X-Api-Key": "spoof" },
+			),
 		);
 		assert.equal(seen[0]?.headers["x-api-key"], "k1");
 	});
@@ -283,15 +374,28 @@ describe("auth on http calls", () => {
 	});
 
 	test("oauth2 fetches a token through the same transport, then sends it as Bearer", async () => {
-		const { http, seen } = client(json({ access_token: "tok", token_type: "bearer", expires_in: 60 }), json({}), json({}));
+		const { http, seen } = client(
+			json({ access_token: "tok", token_type: "bearer", expires_in: 60 }),
+			json({}),
+			json({}),
+		);
 		const authed = call({
-			auth: { type: "oauth2", tokenUrl: "https://${HOST}/token", clientId: "id", clientSecret: "$KEY" },
+			auth: {
+				type: "oauth2",
+				tokenUrl: "https://${HOST}/token",
+				clientId: "id",
+				clientSecret: "$KEY",
+			},
 		});
 		await http.call(authed);
 		await http.call(authed);
 		assert.deepEqual(
 			seen.map((request) => request.url),
-			["https://api.example.com/token", "https://api.example.com/v1/items", "https://api.example.com/v1/items"]
+			[
+				"https://api.example.com/token",
+				"https://api.example.com/v1/items",
+				"https://api.example.com/v1/items",
+			],
 		);
 		assert.equal(seen[1]?.headers["authorization"], "Bearer tok");
 		assert.equal(seen[0]?.headers["authorization"], `Basic ${base64("id:k1")}`);
@@ -300,15 +404,27 @@ describe("auth on http calls", () => {
 	test("a failed token request fails the call and sends nothing to the tool", async () => {
 		const { http, seen } = client(new Response("", { status: 401 }));
 		await assert.rejects(
-			http.call(call({ auth: { type: "oauth2", tokenUrl: "https://a.example.com/t", clientId: "i", clientSecret: "s" } })),
-			isCode("token_request_failed")
+			http.call(
+				call({
+					auth: {
+						type: "oauth2",
+						tokenUrl: "https://a.example.com/t",
+						clientId: "i",
+						clientSecret: "s",
+					},
+				}),
+			),
+			isCode("token_request_failed"),
 		);
 		assert.equal(seen.length, 1);
 	});
 
 	test("a variable the client was not given fails the call with variable_missing", async () => {
 		const { http, seen } = client();
-		await assert.rejects(http.call(call({ auth: { type: "basic", username: "$NOPE", password: "x" } })), isCode("variable_missing"));
+		await assert.rejects(
+			http.call(call({ auth: { type: "basic", username: "$NOPE", password: "x" } })),
+			isCode("variable_missing"),
+		);
 		assert.equal(seen.length, 0);
 	});
 });
@@ -316,10 +432,19 @@ describe("auth on http calls", () => {
 describe("secure URLs on http calls", () => {
 	test("plain http to a public host is refused after variables are filled", async () => {
 		const { transport, seen } = scripted();
-		const http = new HttpClient({ variables: { HOST: "api.example.com" }, transport, maxResponseBytes: 4096 });
+		const http = new HttpClient({
+			variables: { HOST: "api.example.com" },
+			transport,
+			maxResponseBytes: 4096,
+		});
 		await assert.rejects(
-			http.call({ protocol: "http", tool: "t", template: template({ url: "http://${HOST}/x" }), args: {} }),
-			isCode("insecure_url")
+			http.call({
+				protocol: "http",
+				tool: "t",
+				template: template({ url: "http://${HOST}/x" }),
+				args: {},
+			}),
+			isCode("insecure_url"),
 		);
 		assert.equal(seen.length, 0);
 	});
@@ -332,7 +457,8 @@ describe("secure URLs on http calls", () => {
 });
 
 describe("redirects", () => {
-	const to = (location: string, status = 302): Response => new Response(null, { status, headers: { location } });
+	const to = (location: string, status = 302): Response =>
+		new Response(null, { status, headers: { location } });
 
 	test("every request is sent with redirect: manual", async () => {
 		const { http, seen } = client(json({}));
@@ -342,7 +468,9 @@ describe("redirects", () => {
 
 	test("a same-origin redirect is followed and keeps the credentials", async () => {
 		const { http, seen } = client(to("/v2/items"), json({ moved: true }));
-		const result = await http.call(call({ auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" } }));
+		const result = await http.call(
+			call({ auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" } }),
+		);
 		assert.deepEqual(result, { moved: true });
 		assert.equal(seen[1]?.url, "https://api.example.com/v2/items");
 		assert.equal(seen[1]?.headers["x-api-key"], "k1");
@@ -350,15 +478,24 @@ describe("redirects", () => {
 
 	test("an api key in the query is put back on the redirected URL", async () => {
 		const { http, seen } = client(to("https://api.example.com/v2/items?page=2"), json({}));
-		await http.call(call({ auth: { type: "api_key", key: "$KEY", name: "key", location: "query" } }));
+		await http.call(
+			call({ auth: { type: "api_key", key: "$KEY", name: "key", location: "query" } }),
+		);
 		assert.equal(seen[1]?.url, "https://api.example.com/v2/items?page=2&key=k1");
 	});
 
 	test("a redirect to another origin is refused and nothing is sent there", async () => {
 		const { http, seen } = client(to("https://evil.example.org/steal"));
 		await assert.rejects(
-			http.call(call({ auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" } })),
-			(error: unknown) => error instanceof RoveError && error.code === "cross_origin_redirect" && error.target === "https://evil.example.org/steal"
+			http.call(
+				call({
+					auth: { type: "api_key", key: "$KEY", name: "X-Api-Key", location: "header" },
+				}),
+			),
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "cross_origin_redirect" &&
+				error.target === "https://evil.example.org/steal",
 		);
 		assert.equal(seen.length, 1);
 	});
@@ -384,17 +521,25 @@ describe("redirects", () => {
 		test(`a ${status} after ${method} is followed with ${expectedMethod}${keepsBody ? " and the same body" : ""}`, async () => {
 			const { http, seen } = client(to("/next", status), json({}));
 			await http.call(
-				call({ method, bodyField: method === "DELETE" ? undefined : "body" }, method === "DELETE" ? {} : { body: { a: 1 } })
+				call(
+					{ method, bodyField: method === "DELETE" ? undefined : "body" },
+					method === "DELETE" ? {} : { body: { a: 1 } },
+				),
 			);
 			assert.equal(seen[1]?.method, expectedMethod);
-			assert.equal(seen[1]?.body, keepsBody ? "{\"a\":1}" : "");
-			assert.equal(seen[1]?.headers["content-type"], keepsBody ? "application/json" : undefined);
+			assert.equal(seen[1]?.body, keepsBody ? '{"a":1}' : "");
+			assert.equal(
+				seen[1]?.headers["content-type"],
+				keepsBody ? "application/json" : undefined,
+			);
 		});
 	}
 
 	test("a 303 after GET stays a GET with every header it had", async () => {
 		const { http, seen } = client(to("/next", 303), json({}));
-		await http.call(call({ headers: { "content-type": "application/json", "content-language": "en" } }));
+		await http.call(
+			call({ headers: { "content-type": "application/json", "content-language": "en" } }),
+		);
 		assert.equal(seen[1]?.method, "GET");
 		assert.equal(seen[1]?.headers["content-type"], "application/json");
 		assert.equal(seen[1]?.headers["content-language"], "en");
@@ -413,17 +558,25 @@ describe("redirects", () => {
 
 	test("a 3xx without a Location is returned as a status error, not followed", async () => {
 		const { http } = client(new Response("", { status: 302 }));
-		await assert.rejects(http.call(call()), (error: unknown) => error instanceof RoveError && error.code === "status" && error.status === 302);
+		await assert.rejects(
+			http.call(call()),
+			(error: unknown) =>
+				error instanceof RoveError && error.code === "status" && error.status === 302,
+		);
 	});
 
 	test("a 304 is not a redirect", async () => {
-		const { http, seen } = client(new Response(null, { status: 304, headers: { location: "/x" } }));
+		const { http, seen } = client(
+			new Response(null, { status: 304, headers: { location: "/x" } }),
+		);
 		await assert.rejects(http.call(call()), isCode("status"));
 		assert.equal(seen.length, 1);
 	});
 
 	test("an opaque redirect, which a browser returns, is refused because it cannot be checked", async () => {
-		const opaque = Object.defineProperty(new Response(null, { status: 200 }), "type", { value: "opaqueredirect" });
+		const opaque = Object.defineProperty(new Response(null, { status: 200 }), "type", {
+			value: "opaqueredirect",
+		});
 		const { http } = client(opaque);
 		await assert.rejects(http.call(call()), isCode("redirect_not_followed"));
 	});
@@ -436,12 +589,18 @@ describe("responses", () => {
 	});
 
 	test("+json media types are parsed", async () => {
-		const { http } = client(new Response("{\"a\":1}", { headers: { "content-type": "application/problem+json; charset=utf-8" } }));
+		const { http } = client(
+			new Response('{"a":1}', {
+				headers: { "content-type": "application/problem+json; charset=utf-8" },
+			}),
+		);
 		assert.deepEqual(await http.call(call()), { a: 1 });
 	});
 
 	test("anything else is returned as text", async () => {
-		const { http } = client(new Response("plain \u2603", { headers: { "content-type": "text/plain" } }));
+		const { http } = client(
+			new Response("plain \u2603", { headers: { "content-type": "text/plain" } }),
+		);
 		assert.equal(await http.call(call()), "plain \u2603");
 	});
 
@@ -453,7 +612,10 @@ describe("responses", () => {
 	});
 
 	test("204 and 205 resolve to undefined", async () => {
-		const { http } = client(new Response(null, { status: 204 }), new Response(null, { status: 205 }));
+		const { http } = client(
+			new Response(null, { status: 204 }),
+			new Response(null, { status: 205 }),
+		);
 		assert.equal(await http.call(call()), undefined);
 		assert.equal(await http.call(call()), undefined);
 	});
@@ -461,21 +623,33 @@ describe("responses", () => {
 	test("an empty JSON body resolves to undefined and an empty text body to an empty string", async () => {
 		const { http } = client(
 			new Response("", { headers: { "content-type": "application/json" } }),
-			new Response("", { headers: { "content-type": "text/plain" } })
+			new Response("", { headers: { "content-type": "text/plain" } }),
 		);
 		assert.equal(await http.call(call()), undefined);
 		assert.equal(await http.call(call()), "");
 	});
 
 	test("malformed JSON is decode_failed with the raw body", async () => {
-		const { http } = client(new Response("<html>oops", { headers: { "content-type": "application/json" } }));
-		await assert.rejects(http.call(call()), (error: unknown) =>
-			error instanceof RoveError && error.code === "decode_failed" && error.body === "<html>oops" && error.cause instanceof SyntaxError
+		const { http } = client(
+			new Response("<html>oops", { headers: { "content-type": "application/json" } }),
+		);
+		await assert.rejects(
+			http.call(call()),
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "decode_failed" &&
+				error.body === "<html>oops" &&
+				error.cause instanceof SyntaxError,
 		);
 	});
 
 	test("a non-2xx status is a status error carrying the status, headers and body", async () => {
-		const { http } = client(json({ error: "nope" }, { status: 422, statusText: "Unprocessable", headers: { "retry-after": "5" } }));
+		const { http } = client(
+			json(
+				{ error: "nope" },
+				{ status: 422, statusText: "Unprocessable", headers: { "retry-after": "5" } },
+			),
+		);
 		await assert.rejects(http.call(call()), (error: unknown) => {
 			assert.ok(error instanceof RoveError);
 			assert.equal(error.code, "status");
@@ -483,8 +657,11 @@ describe("responses", () => {
 			assert.equal(error.tool, "list_items");
 			assert.equal(error.target, "https://api.example.com/v1/items");
 			assert.equal(error.headers?.get("retry-after"), "5");
-			assert.equal(error.body, "{\"error\":\"nope\"}");
-			assert.match(error.message, /^rovebeetle: GET https:\/\/api\.example\.com\/v1\/items failed with HTTP 422 Unprocessable$/u);
+			assert.equal(error.body, '{"error":"nope"}');
+			assert.match(
+				error.message,
+				/^rovebeetle: GET https:\/\/api\.example\.com\/v1\/items failed with HTTP 422 Unprocessable$/u,
+			);
 			return true;
 		});
 	});
@@ -493,7 +670,9 @@ describe("responses", () => {
 		const { http } = client(json(1, { status: 200 }), json(2, { status: 299 }));
 		assert.equal(await http.call(call()), 1);
 		assert.equal(await http.call(call()), 2);
-		const informational = Object.defineProperty(new Response(null, { status: 200 }), "status", { value: 199 });
+		const informational = Object.defineProperty(new Response(null, { status: 200 }), "status", {
+			value: 199,
+		});
 		Object.defineProperty(informational, "ok", { value: false });
 		const { http: low } = client(informational);
 		await assert.rejects(low.call(call()), isCode("status"));
@@ -506,8 +685,13 @@ describe("failures and cancellation", () => {
 	test("a transport that throws is transport_failed with the cause", async () => {
 		const cause = new TypeError("fetch failed");
 		const { http } = client(cause);
-		await assert.rejects(http.call(call()), (error: unknown) =>
-			error instanceof RoveError && error.code === "transport_failed" && error.cause === cause && error.target === "https://api.example.com/v1/items"
+		await assert.rejects(
+			http.call(call()),
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "transport_failed" &&
+				error.cause === cause &&
+				error.target === "https://api.example.com/v1/items",
 		);
 	});
 
@@ -518,7 +702,10 @@ describe("failures and cancellation", () => {
 			controller.abort(reason);
 			return Promise.reject(request.signal.reason);
 		});
-		await assert.rejects(http.call(call(), { signal: controller.signal }), (error) => error === reason);
+		await assert.rejects(
+			http.call(call(), { signal: controller.signal }),
+			(error) => error === reason,
+		);
 	});
 
 	test("the caller's signal reaches the transport", async () => {
@@ -539,13 +726,23 @@ describe("failures and cancellation", () => {
 			},
 		});
 		const { http } = client(new Response(body, { headers: { "content-type": "text/plain" } }));
-		await assert.rejects(http.call(call(), { signal: controller.signal }), (error) => error === reason);
+		await assert.rejects(
+			http.call(call(), { signal: controller.signal }),
+			(error) => error === reason,
+		);
 	});
 });
 
 describe("the response size limit", () => {
-	const limited = (maxResponseBytes: number, ...answers: Parameters<typeof scripted>): HttpClient<string> =>
-		new HttpClient<string>({ variables: {}, transport: scripted(...answers).transport, maxResponseBytes });
+	const limited = (
+		maxResponseBytes: number,
+		...answers: Parameters<typeof scripted>
+	): HttpClient<string> =>
+		new HttpClient<string>({
+			variables: {},
+			transport: scripted(...answers).transport,
+			maxResponseBytes,
+		});
 
 	for (const [label, value] of [
 		["missing", undefined],
@@ -559,23 +756,35 @@ describe("the response size limit", () => {
 		test(`maxResponseBytes ${label} is refused at construction`, () => {
 			assert.throws(
 				() => new HttpClient({ variables: {}, maxResponseBytes: value as number }),
-				(error: unknown) => error instanceof RoveError && error.code === "unsupported_value" && error.message.includes("maxResponseBytes")
+				(error: unknown) =>
+					error instanceof RoveError &&
+					error.code === "unsupported_value" &&
+					error.message.includes("maxResponseBytes"),
 			);
 		});
 	}
 
 	test("a body of exactly the limit is read", async () => {
-		const http = limited(5, new Response("12345", { headers: { "content-type": "text/plain" } }));
+		const http = limited(
+			5,
+			new Response("12345", { headers: { "content-type": "text/plain" } }),
+		);
 		assert.equal(await http.call(call()), "12345");
 	});
 
 	test("a body one byte over the limit fails with protocol_error", async () => {
-		const http = limited(5, new Response("123456", { headers: { "content-type": "text/plain" } }));
+		const http = limited(
+			5,
+			new Response("123456", { headers: { "content-type": "text/plain" } }),
+		);
 		await assert.rejects(http.call(call()), isCode("protocol_error"));
 	});
 
 	test("the limit counts bytes, not characters", async () => {
-		const http = limited(5, new Response("\u00e9\u00e9\u00e9", { headers: { "content-type": "text/plain" } }));
+		const http = limited(
+			5,
+			new Response("\u00e9\u00e9\u00e9", { headers: { "content-type": "text/plain" } }),
+		);
 		await assert.rejects(http.call(call()), isCode("protocol_error"));
 	});
 
@@ -596,22 +805,44 @@ describe("the response size limit", () => {
 	});
 
 	test("a content-length over the limit fails on the header, whatever arrives", async () => {
-		const http = limited(5, new Response("12", { headers: { "content-length": "6", "content-type": "text/plain" } }));
+		const http = limited(
+			5,
+			new Response("12", {
+				headers: { "content-length": "6", "content-type": "text/plain" },
+			}),
+		);
 		await assert.rejects(http.call(call()), isCode("protocol_error"));
 	});
 
 	test("an error body over the limit still reports the status, without the body", async () => {
 		const http = limited(3, new Response("too long", { status: 500 }));
-		await assert.rejects(http.call(call()), (error: unknown) =>
-			error instanceof RoveError && error.code === "status" && error.status === 500 && error.body === undefined
+		await assert.rejects(
+			http.call(call()),
+			(error: unknown) =>
+				error instanceof RoveError &&
+				error.code === "status" &&
+				error.status === 500 &&
+				error.body === undefined,
 		);
 	});
 
 	test("a token response over the limit fails the token request", async () => {
-		const http = limited(10, json({ access_token: "a".repeat(64), token_type: "bearer", expires_in: 60 }));
+		const http = limited(
+			10,
+			json({ access_token: "a".repeat(64), token_type: "bearer", expires_in: 60 }),
+		);
 		await assert.rejects(
-			http.call(call({ auth: { type: "oauth2", tokenUrl: "https://a.example.com/t", clientId: "i", clientSecret: "s" } })),
-			isCode("token_request_failed")
+			http.call(
+				call({
+					auth: {
+						type: "oauth2",
+						tokenUrl: "https://a.example.com/t",
+						clientId: "i",
+						clientSecret: "s",
+					},
+				}),
+			),
+			isCode("token_request_failed"),
 		);
 	});
 });

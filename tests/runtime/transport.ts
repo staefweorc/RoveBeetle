@@ -14,7 +14,9 @@ export interface Seen {
  * A transport that answers from a script and records every request. Each
  * answer is a `Response`, an error to throw, or a function of the request.
  */
-export function scripted(...answers: (Response | Error | ((request: Request) => Promise<Response> | Response))[]): {
+export function scripted(
+	...answers: (Response | Error | ((request: Request) => Promise<Response> | Response))[]
+): {
 	transport: Transport;
 	seen: Seen[];
 } {
@@ -30,7 +32,9 @@ export function scripted(...answers: (Response | Error | ((request: Request) => 
 		});
 		const answer = answers.shift();
 		if (answer === undefined) {
-			throw new Error(`no scripted answer for request ${seen.length}: ${request.method} ${request.url}`);
+			throw new Error(
+				`no scripted answer for request ${seen.length}: ${request.method} ${request.url}`,
+			);
 		}
 		if (answer instanceof Error) {
 			throw answer;
@@ -43,12 +47,19 @@ export function scripted(...answers: (Response | Error | ((request: Request) => 
 export function json(body: unknown, init: ResponseInit = {}): Response {
 	return new Response(JSON.stringify(body), {
 		...init,
-		headers: { "content-type": "application/json", ...(init.headers as Record<string, string> | undefined) },
+		headers: {
+			"content-type": "application/json",
+			...(init.headers as Record<string, string> | undefined),
+		},
 	});
 }
 
 /** A promise the test resolves when it chooses, to force an ordering. */
-export function gate<T>(): { promise: Promise<T>; open: (value: T) => void; fail: (error: unknown) => void } {
+export function gate<T>(): {
+	promise: Promise<T>;
+	open: (value: T) => void;
+	fail: (error: unknown) => void;
+} {
 	let open!: (value: T) => void;
 	let fail!: (error: unknown) => void;
 	const promise = new Promise<T>((resolve, reject) => {

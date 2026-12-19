@@ -1,4 +1,4 @@
-import { parse as parseGraphql, Kind, type OperationDefinitionNode } from "graphql";
+import { Kind, type OperationDefinitionNode, parse as parseGraphql } from "graphql";
 
 import type {
 	Auth,
@@ -11,7 +11,7 @@ import type {
 	TemplateOf,
 } from "../../src/call.js";
 import { decodeEscapes } from "./escapes.js";
-import { Fields, Problems, type Json } from "./reader.js";
+import { Fields, type Json, Problems } from "./reader.js";
 
 // Reads a UTCP 1.x manual and turns each tool's call template into the shape
 // the runtime reads, with every default the spec defines filled in. The
@@ -63,12 +63,19 @@ const PATH_PLACEHOLDER = /(?<!\$)\{([^{}]+)\}/gu;
  *
  * @throws {ManualError} Listing every problem found.
  */
-export function readManual(value: unknown, source: string, inherit?: Readonly<Record<string, unknown>>): ManualTool[] {
+export function readManual(
+	value: unknown,
+	source: string,
+	inherit?: Readonly<Record<string, unknown>>,
+): ManualTool[] {
 	const problems = new Problems();
 	const tools: ManualTool[] = [];
 
 	if (typeof value === "object" && value !== null && ("openapi" in value || "swagger" in value)) {
-		problems.add("manual", "is an OpenAPI document; RoveBeetle reads UTCP manuals, and dung beetle (https://github.com/Smiduweorc/dung-beetle-template) generates clients from OpenAPI");
+		problems.add(
+			"manual",
+			"is an OpenAPI document; RoveBeetle reads UTCP manuals, and dung beetle (https://github.com/Smiduweorc/dung-beetle-template) generates clients from OpenAPI",
+		);
 		problems.throwIfAny(source);
 	}
 
@@ -77,7 +84,10 @@ export function readManual(value: unknown, source: string, inherit?: Readonly<Re
 		manual.only(["utcp_version", "manual_version", "tools", "info"]);
 		const version = manual.required("utcp_version");
 		if (version.length > 0 && !/^1(\.\d+){0,2}$/u.test(version)) {
-			manual.problem("utcp_version", `is ${JSON.stringify(version)}; only UTCP 1.x manuals are supported`);
+			manual.problem(
+				"utcp_version",
+				`is ${JSON.stringify(version)}; only UTCP 1.x manuals are supported`,
+			);
 		}
 		manual.string("manual_version");
 
@@ -111,12 +121,25 @@ export function readManual(value: unknown, source: string, inherit?: Readonly<Re
  * a socket or WebSocket manual without one of its own is called through, as
  * the reference does.
  */
-function readTool(value: unknown, path: string, problems: Problems, inherit: Readonly<Record<string, unknown>> | undefined): ManualTool | undefined {
+function readTool(
+	value: unknown,
+	path: string,
+	problems: Problems,
+	inherit: Readonly<Record<string, unknown>> | undefined,
+): ManualTool | undefined {
 	const tool = Fields.of(value, path, problems);
 	if (tool === undefined) {
 		return undefined;
 	}
-	tool.only(["name", "description", "inputs", "outputs", "tags", "average_response_size", "tool_call_template"]);
+	tool.only([
+		"name",
+		"description",
+		"inputs",
+		"outputs",
+		"tags",
+		"average_response_size",
+		"tool_call_template",
+	]);
 
 	const name = tool.required("name");
 	const description = tool.string("description", "");
@@ -138,7 +161,10 @@ function readTool(value: unknown, path: string, problems: Problems, inherit: Rea
 
 	const protocol = template.raw("call_template_type");
 	if (typeof protocol !== "string" || !(PROTOCOLS as readonly string[]).includes(protocol)) {
-		template.problem("call_template_type", `must be one of ${PROTOCOLS.join(", ")}, found ${JSON.stringify(protocol ?? null)}`);
+		template.problem(
+			"call_template_type",
+			`must be one of ${PROTOCOLS.join(", ")}, found ${JSON.stringify(protocol ?? null)}`,
+		);
 		return undefined;
 	}
 
@@ -147,7 +173,16 @@ function readTool(value: unknown, path: string, problems: Problems, inherit: Rea
 	if (read === undefined) {
 		return undefined;
 	}
-	return { name, description, tags, inputs, outputs, protocol: protocol as Protocol, template: read, notes };
+	return {
+		name,
+		description,
+		tags,
+		inputs,
+		outputs,
+		protocol: protocol as Protocol,
+		template: read,
+		notes,
+	};
 }
 
 function schemaOf(tool: Fields, key: string): Schema {
@@ -176,133 +211,215 @@ const COMMON = ["name", "call_template_type", "auth", "allowed_communication_pro
  * refused (the reason is in `problems`). Exported for the generator's manual
  * sources, which are call templates too.
  */
-export function readTemplate(protocol: Protocol, template: Fields, tool: ToolFacts, notes: string[]): TemplateOf[Protocol] | undefined {
+export function readTemplate(
+	protocol: Protocol,
+	template: Fields,
+	tool: ToolFacts,
+	notes: string[],
+): TemplateOf[Protocol] | undefined {
 	template.string("name");
 	if (template.has("allowed_communication_protocols")) {
 		const list = template.strings("allowed_communication_protocols");
 		if (list !== undefined && list.length > 0) {
 			template.problem(
 				"allowed_communication_protocols",
-				"is decided in rovebeetle.config.ts, by `protocols`; remove it from the manual's templates"
+				"is decided in rovebeetle.config.ts, by `protocols`; remove it from the manual's templates",
 			);
 		}
 	}
 	template.absent(
 		"auth_tools",
-		"applies to tools converted from OpenAPI, which RoveBeetle does not do; generate OpenAPI documents with dung beetle"
+		"applies to tools converted from OpenAPI, which RoveBeetle does not do; generate OpenAPI documents with dung beetle",
 	);
 
 	switch (protocol) {
-	case "http": {
-		template.only([...COMMON, "url", "http_method", "content_type", "headers", "body_field", "header_fields", "auth_tools"]);
-		const request = requestFields(template, "body");
-		return {
-			...request,
-			method: template.choice("http_method", ["GET", "POST", "PUT", "DELETE", "PATCH"] as const, "GET"),
-			contentType: template.string("content_type", "application/json"),
-		};
-	}
-	case "sse": {
-		template.only([...COMMON, "url", "event_type", "reconnect", "retry_timeout", "headers", "body_field", "header_fields"]);
-		const request = requestFields(template, undefined);
-		const reconnect = template.boolean("reconnect", true);
-		const retry = template.integer("retry_timeout", 30000, 0);
-		notes.push(`The manual sets reconnect to ${String(reconnect)} and retry_timeout to ${String(retry)} ms. This client never reconnects; wrap the call to retry.`);
-		const eventType = template.string("event_type");
-		return { ...request, ...(eventType === undefined ? {} : { eventType }), dataFormat: formatOf(itemSchema(tool.outputs)) };
-	}
-	case "streamable_http": {
-		template.only([...COMMON, "url", "http_method", "content_type", "chunk_size", "timeout", "headers", "body_field", "header_fields"]);
-		const request = requestFields(template, undefined);
-		const timeout = template.integer("timeout", 60000, 0);
-		const chunk = template.integer("chunk_size", 4096, 1);
-		notes.push(`The manual sets timeout to ${String(timeout)} ms and chunk_size to ${String(chunk)} bytes. Neither is applied: pass AbortSignal.timeout() for a timeout.`);
-		return {
-			...request,
-			method: template.choice("http_method", ["GET", "POST"] as const, "GET"),
-			contentType: template.string("content_type", "application/octet-stream"),
-		};
-	}
-	case "graphql":
-		return readGraphql(template, tool);
-	case "websocket": {
-		template.only([...COMMON, "url", "message", "protocol", "keep_alive", "response_format", "timeout", "headers", "header_fields"]);
-		const url = template.required("url");
-		const auth = readAuth(template, true);
-		const message = template.raw("message");
-		let messageFields: readonly string[] = [];
-		if (message !== undefined) {
-			if (typeof message !== "string" && (typeof message !== "object" || Array.isArray(message))) {
-				template.problem("message", "must be a string or an object");
-			} else {
-				messageFields = placeholderFields(JSON.stringify(message), "UTCP_ARG_", "_UTCP_ARG", tool.inputs);
-			}
+		case "http": {
+			template.only([
+				...COMMON,
+				"url",
+				"http_method",
+				"content_type",
+				"headers",
+				"body_field",
+				"header_fields",
+				"auth_tools",
+			]);
+			const request = requestFields(template, "body");
+			return {
+				...request,
+				method: template.choice(
+					"http_method",
+					["GET", "POST", "PUT", "DELETE", "PATCH"] as const,
+					"GET",
+				),
+				contentType: template.string("content_type", "application/json"),
+			};
 		}
-		const timeout = template.integer("timeout", 30, 0);
-		const keepAlive = template.boolean("keep_alive", true);
-		notes.push(`The manual sets timeout to ${String(timeout)} s and keep_alive to ${String(keepAlive)}. Neither is applied: each call opens and closes its own connection.`);
-		const responseFormat = template.raw("response_format");
-		const protocolName = template.string("protocol");
-		return {
-			url,
-			...(message === undefined ? {} : { message: message as string | Record<string, unknown> }),
-			messageFields,
-			...(protocolName === undefined ? {} : { protocol: protocolName }),
-			...(responseFormat === undefined ? {} : { responseFormat: template.choice("response_format", ["json", "text", "raw"] as const, "raw") }),
-			headers: headersOf(template),
-			headerFields: headerFieldsOf(template),
-			...(auth === undefined ? {} : { auth }),
-		};
-	}
-	case "tcp":
-	case "udp":
-		return readSocket(protocol, template, tool, notes);
-	case "mcp":
-		return readMcp(template, tool);
-	case "cli": {
-		template.only([...COMMON, "commands", "env_vars", "inherit_env_vars", "working_dir"]);
-		template.absent("auth", "has no meaning for cli, which the spec gives no auth");
-		const steps = template.objects("commands");
-		const commands: CliCommand[] = [];
-		if (steps === undefined || steps.length === 0) {
-			template.problem("commands", "must be a non-empty list of commands");
-		} else {
-			steps.forEach((step, index) => {
-				step.only(["command", "append_to_final_output"]);
-				const command = step.required("command");
-				const append = step.raw("append_to_final_output");
-				if (append !== undefined && typeof append !== "boolean") {
-					step.problem("append_to_final_output", "must be true or false");
+		case "sse": {
+			template.only([
+				...COMMON,
+				"url",
+				"event_type",
+				"reconnect",
+				"retry_timeout",
+				"headers",
+				"body_field",
+				"header_fields",
+			]);
+			const request = requestFields(template, undefined);
+			const reconnect = template.boolean("reconnect", true);
+			const retry = template.integer("retry_timeout", 30000, 0);
+			notes.push(
+				`The manual sets reconnect to ${String(reconnect)} and retry_timeout to ${String(retry)} ms. This client never reconnects; wrap the call to retry.`,
+			);
+			const eventType = template.string("event_type");
+			return {
+				...request,
+				...(eventType === undefined ? {} : { eventType }),
+				dataFormat: formatOf(itemSchema(tool.outputs)),
+			};
+		}
+		case "streamable_http": {
+			template.only([
+				...COMMON,
+				"url",
+				"http_method",
+				"content_type",
+				"chunk_size",
+				"timeout",
+				"headers",
+				"body_field",
+				"header_fields",
+			]);
+			const request = requestFields(template, undefined);
+			const timeout = template.integer("timeout", 60000, 0);
+			const chunk = template.integer("chunk_size", 4096, 1);
+			notes.push(
+				`The manual sets timeout to ${String(timeout)} ms and chunk_size to ${String(chunk)} bytes. Neither is applied: pass AbortSignal.timeout() for a timeout.`,
+			);
+			return {
+				...request,
+				method: template.choice("http_method", ["GET", "POST"] as const, "GET"),
+				contentType: template.string("content_type", "application/octet-stream"),
+			};
+		}
+		case "graphql":
+			return readGraphql(template, tool);
+		case "websocket": {
+			template.only([
+				...COMMON,
+				"url",
+				"message",
+				"protocol",
+				"keep_alive",
+				"response_format",
+				"timeout",
+				"headers",
+				"header_fields",
+			]);
+			const url = template.required("url");
+			const auth = readAuth(template, true);
+			const message = template.raw("message");
+			let messageFields: readonly string[] = [];
+			if (message !== undefined) {
+				if (
+					typeof message !== "string" &&
+					(typeof message !== "object" || Array.isArray(message))
+				) {
+					template.problem("message", "must be a string or an object");
+				} else {
+					messageFields = placeholderFields(
+						JSON.stringify(message),
+						"UTCP_ARG_",
+						"_UTCP_ARG",
+						tool.inputs,
+					);
 				}
-				// The spec's default: only the last command's output is kept.
-				commands.push({ command, appendToFinalOutput: typeof append === "boolean" ? append : index === steps.length - 1 });
-			});
+			}
+			const timeout = template.integer("timeout", 30, 0);
+			const keepAlive = template.boolean("keep_alive", true);
+			notes.push(
+				`The manual sets timeout to ${String(timeout)} s and keep_alive to ${String(keepAlive)}. Neither is applied: each call opens and closes its own connection.`,
+			);
+			const responseFormat = template.raw("response_format");
+			const protocolName = template.string("protocol");
+			return {
+				url,
+				...(message === undefined
+					? {}
+					: { message: message as string | Record<string, unknown> }),
+				messageFields,
+				...(protocolName === undefined ? {} : { protocol: protocolName }),
+				...(responseFormat === undefined
+					? {}
+					: {
+							responseFormat: template.choice(
+								"response_format",
+								["json", "text", "raw"] as const,
+								"raw",
+							),
+						}),
+				headers: headersOf(template),
+				headerFields: headerFieldsOf(template),
+				...(auth === undefined ? {} : { auth }),
+			};
 		}
-		const inherit = template.strings("inherit_env_vars");
-		const workingDir = template.string("working_dir");
-		return {
-			commands,
-			dataFormat: formatOf(tool.outputs),
-			envVars: template.stringRecord("env_vars"),
-			...(inherit === undefined ? {} : { inheritEnvVars: inherit }),
-			...(workingDir === undefined ? {} : { workingDir }),
-		};
-	}
-	case "text": {
-		template.only([...COMMON, "content", "base_url", "auth_tools"]);
-		template.absent("auth", "has no meaning for text");
-		template.absent("base_url", "only applies to OpenAPI content, which RoveBeetle does not convert");
-		const content = template.raw("content");
-		if (typeof content !== "string") {
-			template.problem("content", "is required and must be a string");
+		case "tcp":
+		case "udp":
+			return readSocket(protocol, template, tool, notes);
+		case "mcp":
+			return readMcp(template, tool);
+		case "cli": {
+			template.only([...COMMON, "commands", "env_vars", "inherit_env_vars", "working_dir"]);
+			template.absent("auth", "has no meaning for cli, which the spec gives no auth");
+			const steps = template.objects("commands");
+			const commands: CliCommand[] = [];
+			if (steps === undefined || steps.length === 0) {
+				template.problem("commands", "must be a non-empty list of commands");
+			} else {
+				steps.forEach((step, index) => {
+					step.only(["command", "append_to_final_output"]);
+					const command = step.required("command");
+					const append = step.raw("append_to_final_output");
+					if (append !== undefined && typeof append !== "boolean") {
+						step.problem("append_to_final_output", "must be true or false");
+					}
+					// The spec's default: only the last command's output is kept.
+					commands.push({
+						command,
+						appendToFinalOutput:
+							typeof append === "boolean" ? append : index === steps.length - 1,
+					});
+				});
+			}
+			const inherit = template.strings("inherit_env_vars");
+			const workingDir = template.string("working_dir");
+			return {
+				commands,
+				dataFormat: formatOf(tool.outputs),
+				envVars: template.stringRecord("env_vars"),
+				...(inherit === undefined ? {} : { inheritEnvVars: inherit }),
+				...(workingDir === undefined ? {} : { workingDir }),
+			};
 		}
-		return { content: typeof content === "string" ? content : "" };
-	}
-	case "file": {
-		template.only([...COMMON, "file_path", "auth_tools"]);
-		template.absent("auth", "has no meaning for file");
-		return { path: template.required("file_path") };
-	}
+		case "text": {
+			template.only([...COMMON, "content", "base_url", "auth_tools"]);
+			template.absent("auth", "has no meaning for text");
+			template.absent(
+				"base_url",
+				"only applies to OpenAPI content, which RoveBeetle does not convert",
+			);
+			const content = template.raw("content");
+			if (typeof content !== "string") {
+				template.problem("content", "is required and must be a string");
+			}
+			return { content: typeof content === "string" ? content : "" };
+		}
+		case "file": {
+			template.only([...COMMON, "file_path", "auth_tools"]);
+			template.absent("auth", "has no meaning for file");
+			return { path: template.required("file_path") };
+		}
 	}
 }
 
@@ -339,11 +456,17 @@ function pathFieldsOf(template: Fields, url: string): readonly string[] {
 	const names = [...url.matchAll(PATH_PLACEHOLDER)].map((match) => match[1] ?? "");
 	const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/iu.exec(url)?.[1] ?? "";
 	if ([...authority.matchAll(PATH_PLACEHOLDER)].length > 0) {
-		template.problem("url", "has a {placeholder} in its host or port; arguments may only fill the path");
+		template.problem(
+			"url",
+			"has a {placeholder} in its host or port; arguments may only fill the path",
+		);
 	}
 	const query = url.includes("?") ? url.slice(url.indexOf("?")) : "";
 	if ([...query.matchAll(PATH_PLACEHOLDER)].length > 0) {
-		template.problem("url", "has a {placeholder} in its query string; leave it out, and the argument is sent as a query parameter");
+		template.problem(
+			"url",
+			"has a {placeholder} in its query string; leave it out, and the argument is sent as a query parameter",
+		);
 	}
 	return [...new Set(names)];
 }
@@ -352,7 +475,10 @@ function headersOf(template: Fields): Readonly<Record<string, string>> {
 	const headers = template.stringRecord("headers");
 	for (const [name, value] of Object.entries(headers)) {
 		if (!TOKEN.test(name)) {
-			template.problem("headers", `has ${JSON.stringify(name)}, which is not a valid header name`);
+			template.problem(
+				"headers",
+				`has ${JSON.stringify(name)}, which is not a valid header name`,
+			);
 		}
 		if (/[\r\n\0]/u.test(value)) {
 			template.problem("headers", `has a value for ${name} containing a line break or NUL`);
@@ -365,7 +491,10 @@ function headerFieldsOf(template: Fields): readonly string[] {
 	const fields = template.strings("header_fields") ?? [];
 	for (const name of fields) {
 		if (!TOKEN.test(name)) {
-			template.problem("header_fields", `has ${JSON.stringify(name)}, which is not a valid header name`);
+			template.problem(
+				"header_fields",
+				`has ${JSON.stringify(name)}, which is not a valid header name`,
+			);
 		}
 	}
 	return fields;
@@ -386,33 +515,44 @@ function readAuth(template: Fields, allowed: boolean): Auth | undefined {
 		auth.problem("auth_type", "is required");
 	}
 	switch (type) {
-	case "api_key": {
-		auth.only(["auth_type", "api_key", "var_name", "location"]);
-		const name = auth.string("var_name", "X-Api-Key");
-		const location = auth.choice("location", ["header", "query", "cookie"] as const, "header");
-		if (location !== "query" && !TOKEN.test(name)) {
-			auth.problem("var_name", `is ${JSON.stringify(name)}, which is not a valid ${location} name`);
+		case "api_key": {
+			auth.only(["auth_type", "api_key", "var_name", "location"]);
+			const name = auth.string("var_name", "X-Api-Key");
+			const location = auth.choice(
+				"location",
+				["header", "query", "cookie"] as const,
+				"header",
+			);
+			if (location !== "query" && !TOKEN.test(name)) {
+				auth.problem(
+					"var_name",
+					`is ${JSON.stringify(name)}, which is not a valid ${location} name`,
+				);
+			}
+			const key = auth.required("api_key");
+			if (/[\r\n\0]/u.test(key)) {
+				auth.problem("api_key", "contains a line break or NUL");
+			}
+			return { type, key, name, location };
 		}
-		const key = auth.required("api_key");
-		if (/[\r\n\0]/u.test(key)) {
-			auth.problem("api_key", "contains a line break or NUL");
+		case "basic":
+			auth.only(["auth_type", "username", "password"]);
+			return {
+				type,
+				username: auth.required("username"),
+				password: auth.required("password"),
+			};
+		case "oauth2": {
+			auth.only(["auth_type", "token_url", "client_id", "client_secret", "scope"]);
+			const scope = auth.string("scope");
+			return {
+				type,
+				tokenUrl: auth.required("token_url"),
+				clientId: auth.required("client_id"),
+				clientSecret: auth.required("client_secret"),
+				...(scope === undefined ? {} : { scope }),
+			};
 		}
-		return { type, key, name, location };
-	}
-	case "basic":
-		auth.only(["auth_type", "username", "password"]);
-		return { type, username: auth.required("username"), password: auth.required("password") };
-	case "oauth2": {
-		auth.only(["auth_type", "token_url", "client_id", "client_secret", "scope"]);
-		const scope = auth.string("scope");
-		return {
-			type,
-			tokenUrl: auth.required("token_url"),
-			clientId: auth.required("client_id"),
-			clientSecret: auth.required("client_secret"),
-			...(scope === undefined ? {} : { scope }),
-		};
-	}
 	}
 }
 
@@ -421,8 +561,16 @@ function readAuth(template: Fields, allowed: boolean): Auth | undefined {
  * matched against the tool's input properties, longest first, so
  * `UTCP_ARG_user_id_UTCP_ARG` is `user_id` even when `user` is also an input.
  */
-export function placeholderFields(text: string, open: string, close: string, inputs: Schema): readonly string[] {
-	const properties = typeof inputs["properties"] === "object" && inputs["properties"] !== null ? Object.keys(inputs["properties"]) : [];
+export function placeholderFields(
+	text: string,
+	open: string,
+	close: string,
+	inputs: Schema,
+): readonly string[] {
+	const properties =
+		typeof inputs["properties"] === "object" && inputs["properties"] !== null
+			? Object.keys(inputs["properties"])
+			: [];
 	const found = new Set<string>();
 	const pattern = new RegExp(`${open}([A-Za-z0-9_]+?)${close}`, "gu");
 	for (const match of text.matchAll(pattern)) {
@@ -441,7 +589,12 @@ export function placeholderFields(text: string, open: string, close: string, inp
 /** For a streamed result, the schema of one item: `items` when the result is declared as a list. */
 export function itemSchema(outputs: Schema): Schema {
 	const items = outputs["items"];
-	return outputs["type"] === "array" && typeof items === "object" && items !== null && !Array.isArray(items) ? (items as Schema) : outputs;
+	return outputs["type"] === "array" &&
+		typeof items === "object" &&
+		items !== null &&
+		!Array.isArray(items)
+		? (items as Schema)
+		: outputs;
 }
 
 /** `text` for a string schema, `auto` for none at all, `json` for anything else. */
@@ -453,9 +606,22 @@ export function formatOf(schema: Schema): DataFormat {
 }
 
 function readGraphql(template: Fields, tool: ToolFacts): TemplateOf["graphql"] | undefined {
-	template.only([...COMMON, "url", "operation_type", "operation_name", "headers", "header_fields", "query", "variable_types"]);
+	template.only([
+		...COMMON,
+		"url",
+		"operation_type",
+		"operation_name",
+		"headers",
+		"header_fields",
+		"query",
+		"variable_types",
+	]);
 	const url = template.required("url");
-	const operationType = template.choice("operation_type", ["query", "mutation", "subscription"] as const, "query");
+	const operationType = template.choice(
+		"operation_type",
+		["query", "mutation", "subscription"] as const,
+		"query",
+	);
 	const operationName = template.string("operation_name");
 	const headerFields = headerFieldsOf(template);
 	const auth = readAuth(template, true);
@@ -466,33 +632,56 @@ function readGraphql(template: Fields, tool: ToolFacts): TemplateOf["graphql"] |
 		// The reference builds `query($a: String) { name(a: $a) }` at call
 		// time, which has no selection set and so only works for a field
 		// that returns a scalar.
-		const scalar = ["string", "number", "integer", "boolean"].includes(String(tool.outputs["type"]));
+		const scalar = ["string", "number", "integer", "boolean"].includes(
+			String(tool.outputs["type"]),
+		);
 		if (!scalar) {
 			template.problem(
 				"query",
-				"is required unless the tool's outputs are a scalar: a generated query has no selection set, which a server refuses for an object result"
+				"is required unless the tool's outputs are a scalar: a generated query has no selection set, which a server refuses for an object result",
 			);
 			return undefined;
 		}
 		const properties =
-			typeof tool.inputs["properties"] === "object" && tool.inputs["properties"] !== null ? Object.keys(tool.inputs["properties"]) : [];
+			typeof tool.inputs["properties"] === "object" && tool.inputs["properties"] !== null
+				? Object.keys(tool.inputs["properties"])
+				: [];
 		const variables = properties.filter((name) => !headerFields.includes(name)).sort();
-		const field = tool.name.includes(".") ? tool.name.slice(tool.name.indexOf(".") + 1) : tool.name;
-		const definitions = variables.map((name) => `$${name}: ${variableTypes[name] ?? "String"}`).join(", ");
+		const field = tool.name.includes(".")
+			? tool.name.slice(tool.name.indexOf(".") + 1)
+			: tool.name;
+		const definitions = variables
+			.map((name) => `$${name}: ${variableTypes[name] ?? "String"}`)
+			.join(", ");
 		const passed = variables.map((name) => `${name}: $${name}`).join(", ");
 		query = `${operationType}${definitions.length > 0 ? `(${definitions})` : ""} { ${field}${passed.length > 0 ? `(${passed})` : ""} }`;
 	}
 
 	try {
 		const document = parseGraphql(query);
-		const operations = document.definitions.filter((definition): definition is OperationDefinitionNode => definition.kind === Kind.OPERATION_DEFINITION);
-		const chosen = operationName === undefined ? operations : operations.filter((operation) => operation.name?.value === operationName);
+		const operations = document.definitions.filter(
+			(definition): definition is OperationDefinitionNode =>
+				definition.kind === Kind.OPERATION_DEFINITION,
+		);
+		const chosen =
+			operationName === undefined
+				? operations
+				: operations.filter((operation) => operation.name?.value === operationName);
 		if (operationName === undefined && operations.length !== 1) {
-			template.problem("operation_name", `is required: the query has ${operations.length} operations`);
+			template.problem(
+				"operation_name",
+				`is required: the query has ${operations.length} operations`,
+			);
 		} else if (chosen.length !== 1) {
-			template.problem("operation_name", `names no operation in the query: ${JSON.stringify(operationName)}`);
+			template.problem(
+				"operation_name",
+				`names no operation in the query: ${JSON.stringify(operationName)}`,
+			);
 		} else if (chosen[0]?.operation !== operationType) {
-			template.problem("operation_type", `is ${operationType}, and the query's operation is a ${String(chosen[0]?.operation)}`);
+			template.problem(
+				"operation_type",
+				`is ${operationType}, and the query's operation is a ${String(chosen[0]?.operation)}`,
+			);
 		}
 	} catch (cause) {
 		template.problem("query", `is not valid GraphQL: ${(cause as Error).message}`);
@@ -509,12 +698,34 @@ function readGraphql(template: Fields, tool: ToolFacts): TemplateOf["graphql"] |
 	};
 }
 
-function readSocket(protocol: "tcp" | "udp", template: Fields, tool: ToolFacts, notes: string[]): TemplateOf["tcp"] | TemplateOf["udp"] {
-	const common = ["host", "port", "request_data_format", "request_data_template", "response_byte_format", "timeout"];
+function readSocket(
+	protocol: "tcp" | "udp",
+	template: Fields,
+	tool: ToolFacts,
+	notes: string[],
+): TemplateOf["tcp"] | TemplateOf["udp"] {
+	const common = [
+		"host",
+		"port",
+		"request_data_format",
+		"request_data_template",
+		"response_byte_format",
+		"timeout",
+	];
 	template.only(
 		protocol === "tcp"
-			? [...COMMON, ...common, "framing_strategy", "length_prefix_bytes", "length_prefix_endian", "message_delimiter", "interpret_escape_sequences", "fixed_message_length", "max_response_size"]
-			: [...COMMON, ...common, "number_of_response_datagrams"]
+			? [
+					...COMMON,
+					...common,
+					"framing_strategy",
+					"length_prefix_bytes",
+					"length_prefix_endian",
+					"message_delimiter",
+					"interpret_escape_sequences",
+					"fixed_message_length",
+					"max_response_size",
+				]
+			: [...COMMON, ...common, "number_of_response_datagrams"],
 	);
 	template.absent("auth", `has no meaning for ${protocol}, which the spec gives no auth`);
 
@@ -529,23 +740,33 @@ function readSocket(protocol: "tcp" | "udp", template: Fields, tool: ToolFacts, 
 	}
 	const requestTemplate = template.string("request_data_template");
 	// `null` here means "return the bytes", so it is not the same as absent.
-	const responseEncoding = template.isNull("response_byte_format") ? null : template.string("response_byte_format", "utf-8");
+	const responseEncoding = template.isNull("response_byte_format")
+		? null
+		: template.string("response_byte_format", "utf-8");
 	if (responseEncoding !== null) {
 		try {
 			new TextDecoder(responseEncoding);
 		} catch {
-			template.problem("response_byte_format", `is ${JSON.stringify(responseEncoding)}, which is not an encoding this runtime can decode`);
+			template.problem(
+				"response_byte_format",
+				`is ${JSON.stringify(responseEncoding)}, which is not an encoding this runtime can decode`,
+			);
 		}
 	}
 	const timeout = template.integer("timeout", 30000, 0);
-	notes.push(`The manual sets timeout to ${String(timeout)} ms. It is not applied: pass AbortSignal.timeout().`);
+	notes.push(
+		`The manual sets timeout to ${String(timeout)} ms. It is not applied: pass AbortSignal.timeout().`,
+	);
 
 	const base = {
 		host,
 		port: port ?? 0,
 		requestFormat: template.choice("request_data_format", ["json", "text"] as const, "json"),
 		...(requestTemplate === undefined ? {} : { requestTemplate }),
-		requestFields: requestTemplate === undefined ? [] : placeholderFields(requestTemplate, "UTCP_ARG_", "_UTCP_ARG", tool.inputs),
+		requestFields:
+			requestTemplate === undefined
+				? []
+				: placeholderFields(requestTemplate, "UTCP_ARG_", "_UTCP_ARG", tool.inputs),
 		responseEncoding,
 	};
 
@@ -556,39 +777,46 @@ function readSocket(protocol: "tcp" | "udp", template: Fields, tool: ToolFacts, 
 }
 
 function readFraming(template: Fields): TcpFraming {
-	const strategy = template.choice("framing_strategy", ["length_prefix", "delimiter", "fixed_length", "stream"] as const, "stream");
+	const strategy = template.choice(
+		"framing_strategy",
+		["length_prefix", "delimiter", "fixed_length", "stream"] as const,
+		"stream",
+	);
 	switch (strategy) {
-	case "length_prefix":
-		return {
-			strategy,
-			bytes: template.choice("length_prefix_bytes", [1, 2, 4, 8] as const, 4),
-			endian: template.choice("length_prefix_endian", ["big", "little"] as const, "big"),
-		};
-	case "delimiter": {
-		const written = template.string("message_delimiter", "\u0000");
-		const interpret = template.boolean("interpret_escape_sequences", true);
-		let delimiter = written;
-		if (interpret) {
-			try {
-				delimiter = decodeEscapes(written);
-			} catch (cause) {
-				template.problem("message_delimiter", (cause as Error).message);
+		case "length_prefix":
+			return {
+				strategy,
+				bytes: template.choice("length_prefix_bytes", [1, 2, 4, 8] as const, 4),
+				endian: template.choice("length_prefix_endian", ["big", "little"] as const, "big"),
+			};
+		case "delimiter": {
+			const written = template.string("message_delimiter", "\u0000");
+			const interpret = template.boolean("interpret_escape_sequences", true);
+			let delimiter = written;
+			if (interpret) {
+				try {
+					delimiter = decodeEscapes(written);
+				} catch (cause) {
+					template.problem("message_delimiter", (cause as Error).message);
+				}
 			}
+			if (delimiter.length === 0) {
+				template.problem("message_delimiter", "is empty, so no response could ever end");
+			}
+			return { strategy, delimiter };
 		}
-		if (delimiter.length === 0) {
-			template.problem("message_delimiter", "is empty, so no response could ever end");
+		case "fixed_length": {
+			const length = template.integer("fixed_message_length", undefined, 1);
+			if (length === undefined && !template.has("fixed_message_length")) {
+				template.problem("fixed_message_length", "is required with fixed_length framing");
+			}
+			return { strategy, length: length ?? 1 };
 		}
-		return { strategy, delimiter };
-	}
-	case "fixed_length": {
-		const length = template.integer("fixed_message_length", undefined, 1);
-		if (length === undefined && !template.has("fixed_message_length")) {
-			template.problem("fixed_message_length", "is required with fixed_length framing");
-		}
-		return { strategy, length: length ?? 1 };
-	}
-	case "stream":
-		return { strategy, maxResponseSize: template.integer("max_response_size", 65536, 1) ?? 65536 };
+		case "stream":
+			return {
+				strategy,
+				maxResponseSize: template.integer("max_response_size", 65536, 1) ?? 65536,
+			};
 	}
 }
 
@@ -611,14 +839,14 @@ function readMcp(template: Fields, tool: ToolFacts): TemplateOf["mcp"] | undefin
 	} else {
 		template.problem(
 			"config.mcpServers",
-			`has ${names.length} servers (${names.join(", ")}) and the tool name ${JSON.stringify(tool.name)} does not say which; name it server.tool`
+			`has ${names.length} servers (${names.join(", ")}) and the tool name ${JSON.stringify(tool.name)} does not say which; name it server.tool`,
 		);
 		return undefined;
 	}
 	if (toolName.startsWith("resource_")) {
 		template.problem(
 			"config",
-			`${JSON.stringify(tool.name)} reads a resource, whose URI only the server knows; discover the manual from the server instead`
+			`${JSON.stringify(tool.name)} reads a resource, whose URI only the server knows; discover the manual from the server instead`,
 		);
 		return undefined;
 	}
@@ -656,7 +884,9 @@ export function readMcpSource(template: Fields): McpSource | undefined {
 		template.problem("auth", "must be oauth2 for mcp, the only auth the spec gives it");
 	}
 	const servers = readServers(template);
-	return servers === undefined ? undefined : { servers, resources, ...(auth?.type === "oauth2" ? { auth } : {}) };
+	return servers === undefined
+		? undefined
+		: { servers, resources, ...(auth?.type === "oauth2" ? { auth } : {}) };
 }
 
 /** `config.mcpServers`, each entry a stdio command or an HTTP URL. */
@@ -696,7 +926,10 @@ function readServer(entry: Fields): McpServer | undefined {
 	const transport = entry.string("transport");
 	if (entry.has("command")) {
 		if (transport !== undefined && transport !== "stdio") {
-			entry.problem("transport", `is ${JSON.stringify(transport)} for a server with a command`);
+			entry.problem(
+				"transport",
+				`is ${JSON.stringify(transport)} for a server with a command`,
+			);
 		}
 		const cwd = entry.string("cwd");
 		return {
@@ -711,10 +944,16 @@ function readServer(entry: Fields): McpServer | undefined {
 		if (transport === "sse") {
 			entry.problem(
 				"transport",
-				"is the legacy HTTP+SSE transport of protocol 2024-11-05, which this client does not speak; use the server's Streamable HTTP endpoint"
+				"is the legacy HTTP+SSE transport of protocol 2024-11-05, which this client does not speak; use the server's Streamable HTTP endpoint",
 			);
-		} else if (transport !== undefined && !["http", "streamable-http", "streamable_http"].includes(transport)) {
-			entry.problem("transport", `is ${JSON.stringify(transport)}; expected http or streamable-http`);
+		} else if (
+			transport !== undefined &&
+			!["http", "streamable-http", "streamable_http"].includes(transport)
+		) {
+			entry.problem(
+				"transport",
+				`is ${JSON.stringify(transport)}; expected http or streamable-http`,
+			);
 		}
 		return { transport: "http", url: entry.required("url"), headers: headersOf(entry) };
 	}
