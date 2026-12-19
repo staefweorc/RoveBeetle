@@ -7,7 +7,7 @@ The generator reads a UTCP manual and writes one function per tool, and a
 client given the wrong credentials does not compile.
 
 The published client needs Node 26 or later, or Bun 1.5.0 or later.
-`bun run generate` needs Node.
+The generator needs Node.
 
 ## Start
 
@@ -81,6 +81,7 @@ This project was made for some bun web server and LLM clients.
 
 ## Conversion
 Use [this](https://www.utcp.io/next/api/plugins/communication_protocols/http/src/utcp_http/openapi_converter) if you need to convert from OpenAPI to UTCP.
+
 ## TypeScript 7
 
 `tsc` is TypeScript 7 (the native compiler), installed as `typescript7`. The
