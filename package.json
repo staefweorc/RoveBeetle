@@ -69,7 +69,7 @@
 		"@types/ws": "^8.18.2",
 		"fast-check": "^5.0.1",
 		"git-cliff": "^2.14.2",
-		"graphql": "^17.1.0",
+		"graphql": "^17.2.0",
 		"graphql-ws": "^6.5.0",
 		"lefthook": "^2.3.3",
 		"openapi-typescript": "^7.13.0",
